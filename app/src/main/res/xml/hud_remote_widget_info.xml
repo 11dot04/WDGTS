@@ -1,0 +1,9 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:targetCellWidth="4" android:targetCellHeight="1"
+    android:minWidth="110dp" android:minResizeWidth="110dp"
+    android:minHeight="40dp" android:minResizeHeight="40dp"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen"
+    android:updatePeriodMillis="0"
+    android:description="@string/d_hud_remote"
+    android:initialLayout="@layout/widget_hud_remote" />
