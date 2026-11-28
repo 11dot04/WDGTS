@@ -33,4 +33,6 @@
     <string name="d_wiki_body">The opening of the Wikipedia article. Tap to read it</string>
     <string name="d_f1">Next session countdown with the circuit layout</string>
     <string name="d_hud">Context-aware micrograph HUD: time, battery, weather, missed calls, events, alarms and more</string>
+    <string name="w_hud_remote">HUD remote</string>
+    <string name="d_hud_remote">Buttons for the HUD: compass, timer, stopwatch, park here, flashlight, do not disturb. The result shows on the HUD.</string>
 </resources>
