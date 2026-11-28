@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Health Connect steps (optional source): reading them from the widget's background refresh needs the background permission too -->
     <uses-permission android:name="android.permission.health.READ_STEPS" />
     <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
@@ -174,6 +176,13 @@
         <receiver android:name=".f1.F1Widget" android:exported="true" android:label="@string/w_f1">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/f1_widget_info" />
+        </receiver>
+
+        <receiver android:name=".hud.HudRemoteWidget" android:exported="true" android:label="@string/w_hud_remote">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/hud_remote_widget_info" />
         </receiver>
 
         <receiver android:name=".hud.HudWidget" android:exported="true" android:label="@string/w_hud">
