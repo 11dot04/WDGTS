@@ -39,6 +39,7 @@ object HudComposer {
     private class Ranked(val cls: Int, val block: Block)
 
     private val SUN_WORDS = Regex("SUNRISE|SUNSET")
+    private val LIVE_IDS = setOf("charging", "alarm", "event", "football", "tool")
 
     /** [slots] = body lines available (3 on a 4-line widget, 4 when the widget is tall enough for five). */
     fun compose(c: Context, slots: Int): HudContent {
@@ -66,6 +67,9 @@ object HudComposer {
         HudSources.chips(c)?.let { ranked += Ranked(2, it.copy(optional = true, tail = true)) }
         HudSources.charging(c)?.let { ranked += Ranked(3, it.copy(optional = true)) }
 
+        // what the tools put on the HUD (the one just pressed first, the running ones among the rest)
+        for ((cls, b) in HudTools.blocks(c, now)) { if (cls == 0) ranked.add(0, Ranked(0, b)) else ranked += Ranked(cls, b) }
+
         // a sample complication from the test screen goes first, whatever the data source is
         HudMock.block(c, now, zone)?.let { (cls, b) -> ranked.add(0, Ranked(cls, b)) }
 
@@ -83,7 +87,9 @@ object HudComposer {
             HudNative.rain(c, now)?.let { ranked += Ranked(1, it) }
             if (target?.kind != "calendar") HudNative.event(c, now)?.let { (cls, b) -> ranked += Ranked(cls, b) }
             HudNative.alarm(c, now)?.let { ranked += Ranked(3, it.copy(optional = true)) }
-            HudNative.steps(c)?.let { ranked += Ranked(4, it.copy(optional = true)) }
+            // steps are a resting-state complication: any live one (a call, music, an event, an alarm, charging, a score...) drops them
+            val live = ranked.any { it.cls <= 1 || it.block.id in LIVE_IDS }
+            if (!live) HudNative.steps(c)?.let { ranked += Ranked(4, it.copy(optional = true)) }
         }
 
         // a greeting takes over line 1 while it is allowed

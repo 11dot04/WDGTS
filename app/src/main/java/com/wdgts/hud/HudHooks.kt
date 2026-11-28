@@ -39,6 +39,7 @@ class HudHooks(private val c: Context) {
                     for (i in 0..6) handler.postDelayed({ refresh() }, i * 120L)       // the frames of the plug going in
                 }
                 Intent.ACTION_POWER_DISCONNECTED -> refresh()
+                android.app.NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED -> HudRemoteWidget().refreshAll(c)
                 Intent.ACTION_SCREEN_ON -> {
                     if (now - HudSignals.lastScreenOff > 20_000L || HudSignals.screenOnSince == 0L) HudSignals.screenOnSince = now
                     HudSmartspacerSource.onScreen(true)
@@ -57,7 +58,7 @@ class HudHooks(private val c: Context) {
     }
 
     private val torch = object : CameraManager.TorchCallback() {
-        override fun onTorchModeChanged(cameraId: String, enabled: Boolean) { HudSignals.torchOn = enabled; refresh() }
+        override fun onTorchModeChanged(cameraId: String, enabled: Boolean) { HudSignals.torchOn = enabled; refresh(); HudRemoteWidget().refreshAll(c) }
     }
 
     private val net = object : ConnectivityManager.NetworkCallback() {
@@ -79,6 +80,7 @@ class HudHooks(private val c: Context) {
             addAction(Intent.ACTION_USER_PRESENT); addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_TIME_TICK)
             addAction(Intent.ACTION_POWER_CONNECTED); addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(android.app.NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
         }
         c.registerReceiver(receiver, f, Context.RECEIVER_NOT_EXPORTED)
         runCatching { c.getSystemService(CameraManager::class.java).registerTorchCallback(torch, handler) }

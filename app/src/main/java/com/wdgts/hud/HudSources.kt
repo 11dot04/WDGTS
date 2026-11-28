@@ -294,28 +294,44 @@ object HudSources {
         val plugged = bi.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
         val bm = c.getSystemService(BatteryManager::class.java)
         val level = bi.getIntExtra(BatteryManager.EXTRA_LEVEL, -1).let { l -> if (l < 0) -1 else l * 100 / bi.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1) }
-        if (!plugged) return chargingBlock(level, false, 1f, null, false)
+        val low = HudPrefs.lowChargeLine(c)
+        if (!plugged) return chargingBlock(level, false, 1f, null, false, lowLine = low)
         val limited = chargeLimited(bm) && level in 0..79
         val ms = if (!limited) bm.computeChargeTimeRemaining().takeIf { it > 0 } ?: estimateChargeMs(bm, 100)
                  else estimateChargeMs(bm, 80)
         val minutes = if (ms in 1..(24L * 3_600_000L)) (ms / 60_000L).coerceAtLeast(1).toInt() else null
         val held = chargeLimited(bm) && level >= 80
-        return chargingBlock(level, true, HudSignals.plugProgress(System.currentTimeMillis()), minutes, limited, held)
+        return chargingBlock(level, true, HudSignals.plugProgress(System.currentTimeMillis()), minutes, limited, held, HudPrefs.chargeTime(c), low)
     }
 
     /**
-     * The charging complication: the USB-C socket as a battery. It shows when plugged in, and unplugged only when the
-     * charge is low (20% or less), as a nudge. [progress] animates the plug going in. Also used for the test samples.
+     * The charging complication: the USB-C port as a battery. Plugged in it is the port filling in to a solid pill with the
+     * charge level over it (and "FULL IN ⌊50MIN" beside it only if the setting asks). Unplugged it appears only at 20% or
+     * less, with "PLUG IN" or the level beside it ([lowLine]: 0 PLUG IN, 1 the level, 2 both). [progress] animates the plug
+     * going in. Also used for the test samples.
      */
-    fun chargingBlock(level: Int, plugged: Boolean, progress: Float, minutes: Int?, limited: Boolean, held: Boolean = false): Block? {
+    fun chargingBlock(
+        level: Int, plugged: Boolean, progress: Float, minutes: Int?, limited: Boolean,
+        held: Boolean = false, showTime: Boolean = false, lowLine: Int = 0,
+    ): Block? {
         val t = tap(SETTINGS)
-        if (!plugged) return if (level in 0..20) Block("charging", listOf(listOf<Token>(ChargePill(level, false, 1f, t))), pairable = true) else null
-        val pill = ChargePill(level, true, progress, t)
-        if (minutes != null) {
-            return Block("charging", listOf(listOf<Token>(pill, Text(if (limited) "TO 80% IN" else "FULL IN", t)) + HudRules.countdownTokens(minutes, t)), pairable = true)
+        if (level < 0 && plugged) return Block("charging", listOf(listOf<Token>(GlyphToken(HudGlyph.USB_C), Text("CHARGING", t))), pairable = true)
+        if (!plugged) {
+            if (level !in 0..20) return null
+            val line = ArrayList<Token>()
+            line += ChargePill(level, false, 1f, t)
+            if (lowLine != 1) line += Text("PLUG IN", t)
+            if (lowLine != 0) line += OutlinePill("$level%", t)
+            return Block("charging", listOf(line), pairable = true)
         }
-        if (level < 0) return Block("charging", listOf(listOf<Token>(GlyphToken(HudGlyph.USB_C), Text("CHARGING", t))), pairable = true)
-        return Block("charging", listOf(listOf<Token>(pill, Text(if (held) "HELD AT 80%" else "CHARGING", t))), pairable = true)
+        val line = ArrayList<Token>()
+        line += ChargePill(level, true, progress, t)
+        if (held) line += Text("HELD AT 80%", t)
+        else if (showTime && minutes != null) {
+            line += Text(if (limited) "TO 80% IN" else "FULL IN", t)
+            line += HudRules.countdownTokens(minutes, t)
+        }
+        return Block("charging", listOf(line), pairable = true)
     }
 
     // BatteryManager's charging-policy constants are hidden API (not in the public SDK), so these are their AOSP values.

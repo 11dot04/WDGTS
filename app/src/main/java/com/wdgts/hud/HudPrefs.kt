@@ -85,6 +85,16 @@ object HudPrefs {
     fun showBounds(c: Context) = sp(c).getBoolean("show_bounds", false)
     fun setShowBounds(c: Context, on: Boolean) = sp(c).edit().putBoolean("show_bounds", on).apply()
 
+    // ---------------------------------------------------------------- charging
+
+    /** Show "FULL IN ⌊50MIN" beside the charging pill (off by default). */
+    fun chargeTime(c: Context) = sp(c).getBoolean("charge_time", false)
+    fun setChargeTime(c: Context, on: Boolean) = sp(c).edit().putBoolean("charge_time", on).apply()
+
+    /** What stands beside the port glyph at low charge: 0 PLUG IN, 1 the level, 2 both. */
+    fun lowChargeLine(c: Context) = sp(c).getInt("low_line", 0)
+    fun setLowChargeLine(c: Context, v: Int) = sp(c).edit().putInt("low_line", v).apply()
+
     // ---------------------------------------------------------------- streak marks
 
     const val MARKS_DOTS = 0

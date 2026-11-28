@@ -40,6 +40,7 @@ object HudActions {
                 HudSignals.lookDismissedAt = System.currentTimeMillis()
                 HudWidget().refreshAll(ctx.applicationContext)
             }
+            action.startsWith("TOOL:") -> HudTools.press(ctx, action.removePrefix("TOOL:"))
             action == HudSources.MATCH -> HudFootball.match(ctx)?.let {
                 start(ctx, Intent(Intent.ACTION_VIEW, Uri.parse("https://www.espn.com/soccer/match/_/gameId/${it.id}")))
             } ?: Unit

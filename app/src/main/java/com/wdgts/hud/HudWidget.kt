@@ -57,6 +57,7 @@ class HudWidget : ImageWidget() {
     override fun onReceive(c: Context, i: Intent) {
         when (i.action) {
             ACTION_TICK -> {
+                HudTools.tick(c)
                 refreshAll(c)
                 Sched.arm(c, HudWidget::class.java, ACTION_TICK, System.currentTimeMillis() + 5 * 60_000L, 70)
                 HudNative.armEdges(c)

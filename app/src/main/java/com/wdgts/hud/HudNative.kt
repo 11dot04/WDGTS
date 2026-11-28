@@ -422,7 +422,7 @@ object HudNative {
     fun stepsBlock(n: Int, reached: Boolean): Block {
         val t = tap(HudSources.SETTINGS)
         val line = ArrayList<Token>()
-        line += ChipSegment(GlyphKey(HudGlyph.STEPS), "%,d".format(Locale.US, n), 0, t)
+        line += ChipSegment(GlyphKey(HudGlyph.STEPS), "%,d".format(Locale.US, n), 0, t, iconRight = true)
         if (reached) line += GlyphToken(HudGlyph.THUMB_UP, t)
         return Block("steps", listOf(line), pairable = true, droppable = true)
     }

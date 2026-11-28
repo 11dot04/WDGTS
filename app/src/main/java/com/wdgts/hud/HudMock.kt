@@ -29,6 +29,7 @@ object HudMock {
         Group("Bedtime", listOf(Case("bed", "In 25 min"), Case("bed_close", "In 6 min"))),
         Group("Steps", listOf(Case("steps", "6,432"), Case("steps_goal", "Goal reached"))),
         Group("Air and rain", listOf(Case("aqi", "High AQI"), Case("rain", "Rain soon"))),
+        Group("Remote tools", listOf(Case("t_compass", "Compass"), Case("t_timer", "Timer"), Case("t_sw", "Stopwatch"), Case("t_park", "Car"), Case("t_torch", "Flashlight on"), Case("t_dnd", "DND off"))),
         Group("Battery", listOf(Case("chg_low", "Low 14%"), Case("chg_plug", "Plugging in"), Case("chg_on", "Charging 62%"))),
         Group("Notifications", listOf(Case("chips2", "Two apps"), Case("chips3", "Three + more"))),
         Group("Event and alarm", listOf(Case("event", "In 40 min"), Case("event_soon", "In 7 min"), Case("event_now", "Now"), Case("alarm", "Alarm"))),
@@ -90,6 +91,12 @@ object HudMock {
             "event_soon" -> HudNative.eventBlock("Weekly design sync", 7)
             "event_now" -> HudNative.eventBlock("Weekly design sync", 0)
             "alarm" -> 3 to HudNative.alarmBlock(80)
+            "t_compass" -> 0 to HudTools.compassBlock(42f)
+            "t_timer" -> 3 to HudTools.timerBlock(7)
+            "t_sw" -> 0 to HudTools.stopwatchBlock(192_000L, true, true)
+            "t_park" -> 0 to HudTools.parkBlock(340f, 45f)
+            "t_torch" -> 0 to HudTools.switchBlock("FLASHLIGHT", true, HudTools.TORCH)
+            "t_dnd" -> 0 to HudTools.switchBlock("DO NOT DISTURB", false, HudTools.DND)
             "chg_low" -> HudSources.chargingBlock(14, false, 1f, null, false)?.let { 3 to it }
             "chg_plug" -> HudSources.chargingBlock(62, true, 0.5f, 45, false)?.let { 3 to it }
             "chg_on" -> HudSources.chargingBlock(62, true, 1f, 45, false)?.let { 3 to it }
