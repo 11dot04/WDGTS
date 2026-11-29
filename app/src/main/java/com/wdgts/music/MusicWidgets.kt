@@ -9,6 +9,7 @@ import android.graphics.Canvas
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
+import android.graphics.RadialGradient
 import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
@@ -181,25 +182,26 @@ private object CutoutCheck {
     }
 }
 
-/** How busy the art is behind [box] (0..1): the mean luminance step between neighbouring samples. Flat covers sit near 0.02, handwriting or ornament above 0.08. */
-private fun busyness(art: Bitmap, place: SubjectFit.Place, box: RectF): Float {
-    val g = 64
+/** Relative luminance of a colour, 0..1 (the usual approximation, enough for a contrast ratio). */
+private fun relLum(c: Int): Float {
+    fun ch(v: Int): Float { val x = v / 255f; return if (x <= 0.03928f) x / 12.92f else Math.pow(((x + 0.055f) / 1.055f).toDouble(), 2.4).toFloat() }
+    return 0.2126f * ch(Color.red(c)) + 0.7152f * ch(Color.green(c)) + 0.0722f * ch(Color.blue(c))
+}
+
+/** Contrast ratio (1..21) of [ink] against the average of the cover behind [box]. Under about 3 the title is hard to read. */
+private fun titleContrast(art: Bitmap, place: SubjectFit.Place, box: RectF, ink: Int): Float {
+    val g = 48
     val small = Bitmap.createScaledBitmap(art, g, g, true)
     val x0 = (((box.left - place.ox) / place.dw) * g).toInt().coerceIn(0, g - 2)
     val x1 = (((box.right - place.ox) / place.dw) * g).toInt().coerceIn(x0 + 1, g - 1)
     val y0 = (((box.top - place.oy) / place.dh) * g).toInt().coerceIn(0, g - 2)
     val y1 = (((box.bottom - place.oy) / place.dh) * g).toInt().coerceIn(y0 + 1, g - 1)
-    fun lum(x: Int, y: Int): Float {
-        val p = small.getPixel(x, y)
-        return (0.299f * Color.red(p) + 0.587f * Color.green(p) + 0.114f * Color.blue(p)) / 255f
-    }
     var sum = 0f
     var n = 0
-    for (y in y0..y1) for (x in x0..x1) {
-        if (x < x1) { sum += Math.abs(lum(x + 1, y) - lum(x, y)); n++ }
-        if (y < y1) { sum += Math.abs(lum(x, y + 1) - lum(x, y)); n++ }
-    }
-    return if (n == 0) 0f else sum / n
+    for (y in y0..y1) for (x in x0..x1) { sum += relLum(small.getPixel(x, y)); n++ }
+    val bg = if (n == 0) 0.2f else sum / n
+    val fg = relLum(ink)
+    return (maxOf(bg, fg) + 0.05f) / (minOf(bg, fg) + 0.05f)
 }
 
 /** Average brightness (0..1) of the bottom half of the cover, where the gradient and the buttons sit. */
@@ -426,7 +428,8 @@ private class DepthScene(val ctx: Context, val w: Int, val h: Int) {
 
     val fp = MusicFonts.pick(ctx, MusicState.key)
     val fg: Bitmap? = MusicState.cutout?.takeIf { CutoutCheck.usable(it) }
-    val plate: RectF?
+    /** Centre x, y, radii x, y and whether the scrim is dark, or null when the title reads fine on the cover. */
+    val scrim: FloatArray?
     val bottomLum: Float
     val artistOn = MusicPrefs.depthArtist(ctx)
     val hideArtist: Boolean
@@ -469,20 +472,18 @@ private class DepthScene(val ctx: Context, val w: Int, val h: Int) {
         val ck = "${MusicState.key}|$w|$h|${SubjectFit.fingerprint(art)}|${SubjectFit.fingerprint(fg)}|$lyricRows|${MusicState.coverTextSig}|$hideTitle|$showArtist"
         lay = DepthCache.get(ck) { solveDepth(art, fg, if (hideTitle) "" else shown, fp, w, h, pad, topGap, maxBase, boxes, artistRect) }
         bottomLum = art?.let { bottomLuminance(it) } ?: 0.3f
-        // a soft plate behind the title where the cover's own lettering or a busy texture would swallow it
-        var pl: RectF? = null
+        // a soft radial scrim behind the title, only where the type's contrast against the cover measures poorly
+        var sc: FloatArray? = null
         val pm = lay.place
         if (art != null && pm != null && lay.words.isNotEmpty()) {
             val rects = lay.words.map { RectF(it.x, it.base - lay.size * 0.70f, it.x + it.w, it.base) }
             val box = RectF(rects.minOf { it.left }, rects.minOf { it.top }, rects.maxOf { it.right }, rects.maxOf { it.bottom })
-            val theirs = boxes.filter { it.h >= 0.02f }.map { RectF(pm.ox + it.x0 * pm.dw, pm.oy + it.y0 * pm.dh, pm.ox + it.x1 * pm.dw, pm.oy + it.y1 * pm.dh) }
-            if (overlapShare(rects, theirs) > 0.12f || busyness(art, pm, box) > 0.075f) {
-                val m = 1.8f * u
-                pl = RectF(maxOf(0f, box.left - m), maxOf(0f, box.top - m), minOf(w.toFloat(), box.right + m), box.bottom + m)
+            if (titleContrast(art, pm, box, typeInk) < 3f) {
+                sc = floatArrayOf(box.centerX(), box.centerY(), box.width() * 0.62f + 3f * u, box.height() * 0.85f + 3f * u, if (darkType) 0f else 1f)
             }
         }
-        plate = pl
-        artKey = "$ck|${MusicState.cleanTitle()}|$showArtist|$darkType|${pl != null}"
+        scrim = sc
+        artKey = "$ck|${MusicState.cleanTitle()}|$showArtist|$darkType|${sc != null}"
 
         // the lyric line being sung: one size for the whole song, wrapping to a second row instead of shrinking
         val line = if (lyricsOn) Lyrics.current(MusicState.positionMs()) else null
@@ -510,17 +511,16 @@ private class DepthScene(val ctx: Context, val w: Int, val h: Int) {
         if (art != null && place != null) with(SubjectFit) { drawPlaced(art, place, w, h, false, 11f * u, fg) } else drawColor(p.surface)
         drawRect(full, Paint().also { it.color = Color.argb(64, 0, 0, 0) })
 
-        // a plate behind the title when the cover is busy there: the blurred cover with a veil, so the type reads
-        if (plate != null && art != null) {
-            val under = SubjectFit.underlay(art, null)
-            val kc = maxOf(w / under.width.toFloat(), h / under.height.toFloat())
-            val cw = under.width * kc
-            val ch = under.height * kc
-            val clip = Path().apply { addRoundRect(plate, 2.6f * u, 2.6f * u, Path.Direction.CW) }
+        // a soft elliptical scrim around the title where it would not read: dark behind light type, light behind dark type
+        scrim?.let { sc ->
+            val ry = sc[3]
             val sv = save()
-            clipPath(clip)
-            drawBitmap(under, null, RectF((w - cw) / 2f, (h - ch) / 2f, (w + cw) / 2f, (h + ch) / 2f), Paint(Paint.FILTER_BITMAP_FLAG))
-            drawRect(plate, Paint().also { it.color = if (darkType) Color.argb(120, 255, 255, 255) else Color.argb(110, 0, 0, 0) })
+            translate(sc[0], sc[1])
+            scale(sc[2] / ry, 1f)
+            val tone = if (sc[4] > 0.5f) Color.BLACK else Color.WHITE
+            drawCircle(0f, 0f, ry, Paint(Paint.ANTI_ALIAS_FLAG).also {
+                it.shader = RadialGradient(0f, 0f, ry, intArrayOf(Color.argb(150, Color.red(tone), Color.green(tone), Color.blue(tone)), Color.argb(70, Color.red(tone), Color.green(tone), Color.blue(tone)), Color.argb(0, Color.red(tone), Color.green(tone), Color.blue(tone))), floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP)
+            })
             restoreToCount(sv)
         }
 
