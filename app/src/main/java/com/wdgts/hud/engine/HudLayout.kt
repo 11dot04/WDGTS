@@ -24,6 +24,8 @@ class FlowLayout(
             2.6f + (if (t.icon != null) Hud.CHIP_ICON + (if (t.text.isNotEmpty()) 1.4f else 0f) else 0f) + m.pill(t.text) + 2.6f,
         )
         is ChargePill -> 25.5f
+        is TogglePill -> 14.5f
+        is HeadingArrow -> 9f
         is DotGrid -> ((t.total + 1) / 2) * Hud.DOT * 0.95f + Hud.DOT * 0.5f
         is Tally -> tallyWidth(t.total)
         is IconPill -> Hud.ICONPILL_W
@@ -319,6 +321,33 @@ class LinePacker(private val flow: FlowLayout) {
                 break
             }
             out += cur
+        }
+        // second pass: short single lines that found no partner going forward may still pair with each other (a step count with
+        // the notification chips that came before it, say)
+        fun single(b: Block) = b.pairable && '+' !in b.id && b.segments.count { it.isNotEmpty() } == 1
+        var changed = true
+        while (changed) {
+            changed = false
+            search@ for (i in out.indices) {
+                if (!single(out[i])) continue
+                for (j in i + 1 until out.size) {
+                    if (!single(out[j])) continue
+                    val x = out[i]
+                    val y = out[j]
+                    val joined = x.segments.first { it.isNotEmpty() } + Space + Space + y.segments.first { it.isNotEmpty() }
+                    if (!flow.fits(joined, maxW)) continue
+                    val merged = x.copy(
+                        id = x.id + "+" + y.id, segments = listOf(joined), compact = null, folds = emptyList(),
+                        optional = x.optional && y.optional, urgent = x.urgent || y.urgent,
+                        tail = x.tail || y.tail, droppable = x.droppable && y.droppable,
+                    )
+                    partners[merged.id] = listOf(x.id, y.id)
+                    out[i] = merged
+                    out.removeAt(j)
+                    changed = true
+                    break@search
+                }
+            }
         }
         return out
     }

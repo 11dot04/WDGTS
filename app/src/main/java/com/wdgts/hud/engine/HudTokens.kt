@@ -92,13 +92,21 @@ data class DotRow(val done: Int, val total: Int, override val tap: TapRef? = nul
  * One segment of a connected group, like a Material button group: a filled rounded rectangle with the icon and the count
  * knocked out. [role] says which corners are round: 0 alone, 1 first, 2 middle, 3 last.
  */
-data class ChipSegment(val icon: Any?, val text: String, val role: Int = 0, override val tap: TapRef? = null) : Token
+data class ChipSegment(val icon: Any?, val text: String, val role: Int = 0, override val tap: TapRef? = null, val iconRight: Boolean = false) : Token
 
 /**
- * The USB-C socket as a battery: an outlined pill with the socket inside and the percentage in it. Plugged in, the socket
- * fills in ([progress] 0..1, the plug going in) and the level shows as a tint from the left with a line at the current level.
+ * The USB-C port glyph (a ring with a bar inside it, the gap between them knocked out) as the battery. Unplugged it is
+ * just the port, shown when the charge is low. Plugged in, the gap fills ([progress] 0..1, the plug going in) until the
+ * whole thing is a solid pill; the charge [level] is a second layer over it, in the Material You accent, filling from the
+ * left; the percentage is knocked out of both.
  */
 data class ChargePill(val level: Int, val plugged: Boolean, val progress: Float = 1f, override val tap: TapRef? = null) : Token
+
+/** A switch: an outlined track with a knob. On = filled knob at the right, off = outlined knob at the left. */
+data class TogglePill(val on: Boolean, override val tap: TapRef? = null) : Token
+
+/** A needle that points to north when the phone faces [heading] degrees (0 = north, clockwise). */
+data class HeadingArrow(val heading: Float, override val tap: TapRef? = null) : Token
 
 /** The same dots as [DotRow] in two staggered rows, diagonally stacked, so a long row takes half the width. */
 data class DotGrid(val done: Int, val total: Int, override val tap: TapRef? = null) : Token

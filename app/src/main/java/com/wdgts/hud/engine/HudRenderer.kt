@@ -130,7 +130,11 @@ class HudRenderer(
         return Laid(size.unit, size, lines)
     }
 
+    /** The Material You accent of the draw in progress, for tokens that layer it over the ink (the charge level). */
+    private var accentNow: Int? = null
+
     fun draw(c: Canvas, widthPx: Int, heightPx: Int, content: HudContent, colors: HudColors, icons: IconPainter? = null) {
+        accentNow = colors.accent
         val laid = lay(widthPx, heightPx, content, colors.fill)
         val unit = laid.unit
         val pitch = Hud.LINE_PITCH * unit
@@ -248,63 +252,88 @@ class HudRenderer(
                 fill.color = ink
                 c.drawPath(shape, fill)
                 var tx = x + 2.6f * u
-                if (t.icon != null) {
+                knock.textSize = size(Hud.PILL_CAP, u)
+                if (t.icon != null && !t.iconRight) {
                     icons?.paint(t.icon, c, tx, cy, Hud.CHIP_ICON * u, ink, true)
                     tx += (Hud.CHIP_ICON + 1.4f) * u
                 }
                 if (t.text.isNotEmpty()) {
-                    knock.textSize = size(Hud.PILL_CAP, u)
                     c.drawText(t.text, tx, cy + Hud.PILL_CAP * u / 2f, knock)
+                    tx += knock.measureText(t.text) + 1.4f * u
                 }
+                if (t.icon != null && t.iconRight) icons?.paint(t.icon, c, tx, cy, Hud.CHIP_ICON * u, ink, true)
                 c.restoreToCount(layer)
             }
             is ChargePill -> {
-                val r = ph / 2f
-                val sw = Hud.STROKE * u * 0.9f
-                val body = Path().apply {
-                    addRoundRect(RectF(x + sw / 2f, cy - ph / 2f + sw / 2f, x + w - sw / 2f, cy + ph / 2f - sw / 2f), r, r, Path.Direction.CW)
-                }
-                stroke.color = ink
-                if (t.plugged && t.level >= 0) {                              // the level: a tint from the left and a line at the end of it
-                    val fx = x + w * t.level.coerceIn(0, 100) / 100f
+                val hh = ph * 0.92f
+                val top = cy - hh / 2f
+                val bot = cy + hh / 2f
+                val rt = Hud.STROKE * u * 1.15f                               // the ring
+                fun stadium(r: RectF) = Path().apply { addRoundRect(r, r.height() / 2f, r.height() / 2f, Path.Direction.CW) }
+                val outer = stadium(RectF(x, top, x + w, bot))
+                val innerRect = RectF(x + rt, top + rt, x + w - rt, bot - rt)
+                val inner = stadium(innerRect)
+                val bh = hh * 0.26f
+                val bar = stadium(RectF(x + w * 0.22f, cy - bh / 2f, x + w * 0.78f, cy + bh / 2f))
+                val p = if (t.plugged) t.progress.coerceIn(0f, 1f) else 0f
+                val acc = accentNow
+                val base = if (acc != null) ink else Color.argb(110, Color.red(ink), Color.green(ink), Color.blue(ink))
+                val label = if (t.plugged && t.level >= 0) "${t.level}%" else ""
+                knock.textSize = size(Hud.PILL_CAP, u)
+                val layer = c.saveLayer(x - 2f, cy - ph, x + w + 2f, cy + ph, null)
+                // the port: the ring and the bar, with the gap between them left empty
+                fill.color = ink
+                c.drawPath(outer, fill)
+                c.drawPath(inner, knock)
+                c.drawPath(bar, fill)
+                if (p > 0f) {                                                 // plugging in: the gap fills from the middle outwards
                     c.save()
-                    c.clipPath(body)
-                    fill.color = Color.argb(95, Color.red(ink), Color.green(ink), Color.blue(ink))
-                    c.drawRect(x, cy - ph / 2f, fx, cy + ph / 2f, fill)
+                    c.clipPath(inner)
+                    val half = innerRect.width() / 2f * p
+                    c.clipRect(innerRect.centerX() - half, innerRect.top, innerRect.centerX() + half, innerRect.bottom)
+                    fill.color = base
+                    c.drawPaint(fill)
                     c.restore()
-                    if (t.level < 100) {
-                        stroke.strokeWidth = sw * 0.8f
-                        c.drawLine(fx, cy - ph / 2f + sw, fx, cy + ph / 2f - sw, stroke)
+                    if (p >= 1f) {                                            // solid: the ring and bar take the base tone too
+                        fill.color = base
+                        c.drawPath(outer, fill)
+                        if (t.level >= 0) {                                   // the level: a second layer from the left, in the accent
+                            c.save()
+                            c.clipPath(outer)
+                            fill.color = acc ?: ink
+                            c.drawRect(x, top, x + w * t.level.coerceIn(0, 100) / 100f, bot, fill)
+                            c.restore()
+                        }
                     }
                 }
-                stroke.strokeWidth = sw
-                c.drawPath(body, stroke)
-                val pad = 2.3f * u
-                val socket = RectF(x + pad + sw, cy - ph / 2f + pad + sw * 0.3f, x + w - pad - sw, cy + ph / 2f - pad - sw * 0.3f)
-                val sr = socket.height() / 2f
-                val sock = Path().apply { addRoundRect(socket, sr, sr, Path.Direction.CW) }
-                val p = if (t.plugged) t.progress.coerceIn(0f, 1f) else 0f
-                val label = if (t.level >= 0) "${t.level}%" else ""
-                knock.textSize = size(Hud.PILL_CAP, u)
-                val tx = socket.centerX() - knock.measureText(label) / 2f
-                val layer = c.saveLayer(x - 2f, cy - ph, x + w + 2f, cy + ph, null)
-                if (p > 0f) {                                                 // the plug goes in: the socket fills from its middle outwards
-                    c.save()
-                    val half = socket.width() / 2f * p
-                    c.clipRect(socket.centerX() - half, socket.top, socket.centerX() + half, socket.bottom)
-                    fill.color = ink
-                    c.drawPath(sock, fill)
-                    c.restore()
+                if (label.isNotEmpty() && p >= 0.6f) {                        // the percentage is cut out of every layer
+                    c.drawText(label, x + w / 2f - knock.measureText(label) / 2f, cy + Hud.PILL_CAP * u / 2f, knock)
                 }
-                stroke.strokeWidth = sw * 0.7f
-                c.drawPath(sock, stroke)
-                if (p >= 0.5f) c.drawText(label, tx, cy + Hud.PILL_CAP * u / 2f, knock)
                 c.restoreToCount(layer)
-                if (p < 0.5f) {
-                    pillText.textSize = size(Hud.PILL_CAP, u)
-                    pillText.color = ink
-                    c.drawText(label, tx, cy + Hud.PILL_CAP * u / 2f, pillText)
-                }
+            }
+            is TogglePill -> {
+                val hh = ph * 0.84f
+                val sw = Hud.STROKE * u
+                val track = RectF(x + sw / 2f, cy - hh / 2f + sw / 2f, x + w - sw / 2f, cy + hh / 2f - sw / 2f)
+                stroke.color = ink
+                stroke.strokeWidth = sw
+                c.drawRoundRect(track, hh / 2f, hh / 2f, stroke)
+                val kr = hh / 2f - sw * 1.6f
+                val kx = if (t.on) x + w - hh / 2f else x + hh / 2f
+                if (t.on) { fill.color = ink; c.drawCircle(kx, cy, kr, fill) }
+                else { stroke.strokeWidth = sw * 0.85f; c.drawCircle(kx, cy, kr, stroke) }
+            }
+            is HeadingArrow -> {
+                val len = ph * 0.42f
+                stroke.color = ink
+                stroke.strokeWidth = Hud.STROKE * u * 1.05f
+                val sv = c.save()
+                c.translate(x + w / 2f, cy)
+                c.rotate(-t.heading)                                          // the needle keeps pointing north as the phone turns
+                c.drawLine(0f, len * 0.85f, 0f, -len, stroke)
+                c.drawLine(-len * 0.55f, -len * 0.42f, 0f, -len, stroke)
+                c.drawLine(len * 0.55f, -len * 0.42f, 0f, -len, stroke)
+                c.restoreToCount(sv)
             }
             is DotGrid -> {
                 val d = Hud.DOT * 0.78f * u
