@@ -53,6 +53,8 @@ import com.wdgts.hud.HudFootball
 import com.wdgts.hud.HudHealth
 import com.wdgts.hud.HudMock
 import com.wdgts.hud.HudNative
+import com.wdgts.hud.HudRemoteWidget
+import com.wdgts.hud.HudTools
 import com.wdgts.hud.HudNativePrefs
 import com.wdgts.hud.HudPrefs
 import com.wdgts.hud.HudSources
@@ -82,7 +84,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Screen { Home, Hud, ChipApps, HudComplications, HudTest, Panchang, Streaks, Countdown, Sports, Music, Study, Wiki, Gallery, Connections, Look }
+enum class Screen { Home, Hud, ChipApps, HudComplications, HudTest, HudRemote, Panchang, Streaks, Countdown, Sports, Music, Study, Wiki, Gallery, Connections, Look }
 
 /** First run shows the intro; after that, the home screen and the screens behind it. [ssTick] bumps when Smartspacer's permission dialog returns. */
 @Composable
@@ -120,6 +122,7 @@ private fun Navigator(ssTick: Int) {
             Screen.ChipApps -> ChipAppsScreen { screen = Screen.Hud }
             Screen.HudComplications -> HudComplicationsScreen({ screen = Screen.Hud }, { screen = it })
             Screen.HudTest -> HudTestScreen { screen = Screen.Hud }
+            Screen.HudRemote -> HudRemoteScreen { screen = Screen.Hud }
             Screen.Panchang -> PanchangScreen(home)
             Screen.Streaks -> StreaksScreen(home)
             Screen.Countdown -> CountdownScreen(home)
@@ -155,6 +158,8 @@ private fun HudScreen(onBack: () -> Unit, go: (Screen) -> Unit) {
     var source by remember { mutableIntStateOf(HudPrefs.source(c)) }
     var edge by remember { mutableIntStateOf(HudPrefs.edge(c)) }
     var streakMarks by remember { mutableIntStateOf(HudPrefs.streakMarks(c)) }
+    var lowLine by remember { mutableIntStateOf(HudPrefs.lowChargeLine(c)) }
+    var chargeTime by remember { mutableStateOf(HudPrefs.chargeTime(c)) }
     var bounds by remember { mutableStateOf(HudPrefs.showBounds(c)) }
 
     WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Hud)) }) {
@@ -179,6 +184,7 @@ private fun HudScreen(onBack: () -> Unit, go: (Screen) -> Unit) {
             listOf(
                 WItem("Complications", "Sunrise and sunset, birthdays, bedtime, steps, air quality, rain, events, football: when each one shows.", onClick = { go(Screen.HudComplications) }),
                 WItem("Try them with sample data", "See any complication on the HUD without waiting for it.", onClick = { go(Screen.HudTest) }),
+                WItem("Remote buttons", "The HUD remote widget: which buttons it shows and how big.", onClick = { go(Screen.HudRemote) }),
                 WItem("Apps that get a notification chip", "Messaging apps, counts and missed calls.", onClick = { go(Screen.ChipApps) }),
             ),
         )
@@ -186,6 +192,14 @@ private fun HudScreen(onBack: () -> Unit, go: (Screen) -> Unit) {
         WLabel("Layout")
         WCard("Edge padding", "The air between the text and the widget's edge. Auto goes tight where the launcher already pads the widget (2 rows or taller).", on = null) {
             WPick(listOf("Tight", "Normal", "Roomy", "Auto"), edge) { edge = it; HudPrefs.setEdge(c, it); refresh() }
+        }
+        WCard("Charging", "The USB-C port as a battery: it fills in when you plug in, with the level over it in the accent colour.", on = null) {
+            WSetting("At low charge it shows", "The port glyph appears at 20% or less.") {
+                WChips(listOf("PLUG IN", "The level", "Both"), lowLine) { lowLine = it; HudPrefs.setLowChargeLine(c, it); refresh() }
+            }
+            WSetting("Time to full") {
+                WChips(listOf("Hidden", "FULL IN"), if (chargeTime) 1 else 0) { chargeTime = it == 1; HudPrefs.setChargeTime(c, chargeTime); refresh() }
+            }
         }
         WCard("Streaks line", "How the streaks left tonight are marked, on one line.", on = null) {
             WPick(listOf("Two rows of dots", "Tally marks", "Finger counting"), streakMarks) { streakMarks = it; HudPrefs.setStreakMarks(c, it); refresh() }
@@ -376,6 +390,27 @@ private fun HudTestScreen(onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** Which buttons the HUD remote widget shows, and how big each one is. */
+@Composable
+private fun HudRemoteScreen(onBack: () -> Unit) {
+    val c = LocalContext.current
+    fun refresh() { HudRemoteWidget().refreshAll(c.applicationContext) }
+    WSubFrame(onBack) {
+        WTitle("Remote")
+        WCaption("Buttons for the HUD remote widget. Resize the widget and the grid follows; what a button does shows on the HUD.")
+        for (t in HudTools.ALL) {
+            var on by remember { mutableStateOf(HudTools.enabled(c, t.id)) }
+            var wide by remember { mutableStateOf(HudTools.wide(c, t.id)) }
+            WCard(t.label, t.sub, on, { on = it; HudTools.setEnabled(c, t.id, it); refresh() }) {
+                WSetting("Size") {
+                    WChips(listOf("Small", "Wide"), if (wide) 1 else 0) { wide = it == 1; HudTools.setWide(c, t.id, wide); refresh() }
+                }
+            }
+        }
+        WBlock("Park here", listOf(WItem("Forget the parked spot", "Clears the saved car position.", onClick = { HudTools.forgetPark(c); refresh() })))
     }
 }
 
@@ -804,6 +839,10 @@ fun AccessBlocks(ssTick: Int) {
         mutableStateOf(ContextCompat.checkSelfPermission(c, Manifest.permission.ACTIVITY_RECOGNITION) == PackageManager.PERMISSION_GRANTED)
     }
     val stepsAsk = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { stepsOn = it }
+    var locOn by remember(resume) {
+        mutableStateOf(ContextCompat.checkSelfPermission(c, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED)
+    }
+    val locAsk = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { locOn = it }
     val policyOn = remember(resume) { c.getSystemService(android.app.NotificationManager::class.java).isNotificationPolicyAccessGranted }
 
     var access by remember { mutableStateOf(Access.UNKNOWN) }
@@ -829,6 +868,11 @@ fun AccessBlocks(ssTick: Int) {
                 "Physical activity", "Steps on the HUD, counted by the phone's step sensor.",
                 onClick = { if (!stepsOn) stepsAsk.launch(Manifest.permission.ACTIVITY_RECOGNITION) },
                 value = if (stepsOn) "Granted" else "Missing", valueMuted = !stepsOn,
+            ),
+            WItem(
+                "Location", "Remembers where you parked (the Park here button of the HUD remote).",
+                onClick = { if (!locOn) locAsk.launch(Manifest.permission.ACCESS_FINE_LOCATION) },
+                value = if (locOn) "Granted" else "Missing", valueMuted = !locOn,
             ),
             WItem(
                 "Do Not Disturb access", "Lets the HUD read Digital Wellbeing's bedtime. Optional: a set time works without it.",
