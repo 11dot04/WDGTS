@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class, androidx.compose.ui.text.ExperimentalTextApi::class)
 
 package com.wdgts.ui
 
@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -73,6 +74,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInRoot
@@ -254,7 +256,7 @@ fun WLabel(text: String, modifier: Modifier = Modifier, count: Int? = null) {
         modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (UiPrefs.micro) SixRay(color = p.acidText, dp = 9.dp)
+        if (UiPrefs.micro) Box(Modifier.size(6.dp).background(p.ink))
         Text(text.uppercase(), style = wMono(11, p.soft, FontWeight.Bold, 1.6f))
         Box(Modifier.weight(1f).height(1.dp).background(p.outline))
         if (count != null) Text(count.toString().padStart(2, '0'), style = wMono(11, p.soft, FontWeight.Medium, 1f))
@@ -403,10 +405,25 @@ fun FitWidthText(text: String, size: Int, color: Color, modifier: Modifier = Mod
     }
 }
 
-/** The big screen title: 56sp on every screen, fitted by the width axis. */
+/** Where a long title breaks. Set by hand where the automatic middle would cut it badly. */
+private val TitleBreaks = mapOf("PANCHANG" to 3, "WIKIPEDIA" to 4, "COMPLICATIONS" to 6, "WIDGETS" to 3, "COUNTDOWN" to 5)
+
+/**
+ * The big screen title, 72sp on every screen. A long word is broken across two lines mid-word, like a poster,
+ * and each line is fitted to the width by the width axis.
+ */
 @Composable
 fun WTitle(text: String) {
-    FitWidthText(text.uppercase(), 56, LocalW.current.ink, Modifier.fillMaxWidth(), spacing = -1.5f)
+    val t = text.uppercase()
+    val at = TitleBreaks[t] ?: if (t.length >= 7 && ' ' !in t) (t.length + 1) / 2 else null
+    val ink = LocalW.current.ink
+    Column(Modifier.fillMaxWidth()) {
+        if (at == null) FitWidthText(t, 72, ink, Modifier.fillMaxWidth(), spacing = -2f)
+        else {
+            FitWidthText(t.take(at), 72, ink, Modifier.fillMaxWidth(), spacing = -2f)
+            FitWidthText(t.drop(at), 72, ink, Modifier.fillMaxWidth().offset(y = (-6).dp), spacing = -2f)
+        }
+    }
 }
 
 /** A line of mono caps under a title. */
@@ -415,25 +432,52 @@ fun WCaption(text: String, modifier: Modifier = Modifier) {
     Text(text.uppercase(), style = wMono(11, LocalW.current.soft, FontWeight.Medium, 1.4f), modifier = modifier.padding(start = 2.dp, bottom = 4.dp))
 }
 
+/**
+ * The fill of a pill or plate. Flow fills it; Brick draws the same shape as an outline on the paper, which is the
+ * whole difference between the two themes.
+ */
+@Composable
+fun Modifier.wSurface(shape: Shape, fill: Color = LocalW.current.surface): Modifier {
+    val p = LocalW.current
+    return this.clip(shape).background(fill).then(if (p.brick) Modifier.border(1.5.dp, p.ink, shape) else Modifier)
+}
+
+/** Diagonal hatching, clipped to whatever it is drawn behind: the mark for "off" and "needs access". */
+fun Modifier.hatch(color: Color, gap: Float = 9f): Modifier = this.drawBehind {
+    val g = gap * density
+    var x = -size.height
+    while (x < size.width) {
+        drawLine(color, Offset(x, size.height), Offset(x + size.height, 0f), strokeWidth = 1.6f * density)
+        x += g
+    }
+}
+
 // ==========================================================
 // SWITCH
+// The knob is the O of ON and OFF: a pill with a knob, then the rest of the word. On, the knob is solid and sits at the
+// right, so it closes the O of "ON". Off, it is a ring at the left and the "FF" is outlined.
 // ==========================================================
 @Composable
 fun WSwitch(checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     val p = LocalW.current
     val view = LocalView.current
-    val x by animateDpAsState(if (checked) 22.dp else 0.dp, WMotion.fastSpatial(), label = "thumb")
-    val track by animateColorAsState(if (checked) p.acid else p.ink, label = "track")
-    val thumb by animateColorAsState(if (checked) p.onAcid else p.paper, label = "thumbColor")
-    Box(
-        modifier
-            .size(width = 52.dp, height = 30.dp)
-            .clip(CircleShape)
-            .background(track)
-            .clickable { view.tick(); onChange(!checked) }
-            .padding(4.dp),
+    val x by animateDpAsState(if (checked) 22.dp else 0.dp, WMotion.fastSpatial(), label = "knob")
+    val fill by animateColorAsState(if (checked) p.acid else Color.Transparent, label = "knobFill")
+    Row(
+        modifier.clickable { view.tick(); onChange(!checked) },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        Box(Modifier.offset(x = x).size(22.dp).clip(CircleShape).background(thumb))
+        Box(
+            Modifier.size(width = 52.dp, height = 30.dp).clip(CircleShape).border(2.dp, p.ink, CircleShape).padding(3.dp),
+        ) {
+            Box(Modifier.offset(x = x).size(22.dp).clip(CircleShape).background(fill).border(2.dp, p.ink, CircleShape))
+        }
+        val word = wDisplay(22, p.ink, wdth = 118f, spacing = 0f)
+        Box(Modifier.width(34.dp)) {
+            if (checked) Text("N", style = word, maxLines = 1, softWrap = false)
+            else Text("FF", style = word.copy(drawStyle = Stroke(width = 2.5f)), maxLines = 1, softWrap = false)
+        }
     }
 }
 
@@ -476,8 +520,7 @@ fun WRow(item: WItem, corners: List<Dp>) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(p.surface)
+            .wSurface(shape)
             .then(
                 if (interactive) Modifier.clickable(interactionSource = source, indication = null) {
                     if (item.checked != null) item.onChange(!item.checked) else { view.tick(); item.onClick?.invoke() }
@@ -507,7 +550,7 @@ fun WPlate(label: String? = null, hint: String? = null, count: Int? = null, cont
     val p = LocalW.current
     if (label != null) WLabel(label, count = count)
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(p.surface).padding(18.dp),
+        Modifier.fillMaxWidth().wSurface(RoundedCornerShape(22.dp)).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (hint != null) Text(hint, style = wBody(13, 500, p.soft, 18))
@@ -527,7 +570,7 @@ fun WCard(
     val p = LocalW.current
     val view = LocalView.current
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(p.surface).animateContentSizeIfMotion(),
+        Modifier.fillMaxWidth().wSurface(RoundedCornerShape(22.dp)).animateContentSizeIfMotion(),
     ) {
         Row(
             Modifier
@@ -572,7 +615,7 @@ fun WChip(text: String, selected: Boolean, onClick: () -> Unit) {
         Modifier
             .clip(CircleShape)
             .background(fill)
-            .border(if (selected) 0.dp else 1.5.dp, p.outline, CircleShape)
+            .border(if (selected) 0.dp else 1.5.dp, if (p.brick) p.ink else p.outline, CircleShape)
             .clickable { view.tick(); onClick() }
             .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
@@ -660,7 +703,7 @@ fun WButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, f
             .height(48.dp)
             .clip(shape)
             .background(if (filled) p.acid else Color.Transparent)
-            .border(if (filled) 0.dp else 1.5.dp, p.outline, shape)
+            .border(if (filled) 0.dp else 1.5.dp, if (p.brick) p.ink else p.outline, shape)
             .clickable { view.tick(); onClick() }
             .padding(horizontal = 22.dp),
         contentAlignment = Alignment.Center,

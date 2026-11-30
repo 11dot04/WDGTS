@@ -1,8 +1,34 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+
 package com.wdgts.ui
 
 import android.Manifest
 import android.content.pm.PackageManager
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Dashboard
@@ -15,27 +41,26 @@ import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.SportsSoccer
 import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
@@ -50,15 +75,19 @@ import java.util.Locale
 
 // ==========================================================
 // HOME
-// A poster over a gallery. The poster is today's date numeral, set the way the HUD sets it, with the hour scale
-// under it. Below, every widget is a tile that shows that widget live and opens its own screen; the screen grows
-// out of the tile you tapped. "Add widgets" is the loud tile.
+// The app speaks the HUD's language. A date line set the way the HUD sets it (plain words, a filled pill, an outlined
+// pill, a block cursor), the real HUD live under it, and then every destination is a pill, packed into rows that hug
+// their content and sit flush left and flush right in turn, like the Strava widget's bricks. A pill grows into its
+// screen. In Flow the pills are filled and alternate with outlines; in Brick they are all outlines. A hatched pill
+// is one that still needs something (access).
 // ==========================================================
 @Composable
 fun WHome(go: (Screen, Offset) -> Unit) {
     val p = LocalW.current
     val c = LocalContext.current
+    val view = LocalView.current
     val today = remember { LocalDate.now() }
+    val now = remember { LocalTime.now() }
     val zone = remember {
         val tz = java.util.TimeZone.getDefault()
         tz.getDisplayName(tz.inDaylightTime(java.util.Date()), java.util.TimeZone.SHORT, Locale.ENGLISH)
@@ -72,106 +101,169 @@ fun WHome(go: (Screen, Offset) -> Unit) {
     val granted = (if (listenerOn) 1 else 0) + (if (calendarOn) 1 else 0)
     val daysLeft = (Prefs.cdEnd(c) - today.toEpochDay()).coerceAtLeast(0)
 
-    val tall = 236.dp
-
     Box(Modifier.fillMaxSize().background(p.paper)) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding().padding(horizontal = 18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(14.dp))
 
-            // ---- poster
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                // the numeral gives way to the caption column on a narrow phone
-                val numeral = ((maxWidth.value - 120f) / 1.45f).coerceIn(80f, 132f).toInt()
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Text(
-                        today.dayOfMonth.toString().padStart(2, '0'),
-                        style = wDisplay(numeral, p.ink, wdth = 125f, lineHeight = (numeral * 0.88f).toInt(), spacing = -4f),
-                        maxLines = 1,
-                    )
-                    Column(Modifier.padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(today.format(DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)).uppercase(), style = wMono(15, p.ink, FontWeight.Bold, 2f))
-                        Text(today.format(DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH)).uppercase(), style = wMono(11, p.soft))
-                        Text("WK ${today.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)} · $zone", style = wMono(11, p.soft))
+            // ---- the date line, as the HUD sets it
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                HeaderCell { Text(today.format(DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)).uppercase(), style = wMono(28, p.ink, FontWeight.Medium, 0f)) }
+                HeaderCell { InlinePill(today.dayOfMonth.toString(), filled = true) }
+                HeaderCell { InlinePill(today.format(DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)).uppercase(), filled = false) }
+                HeaderCell {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(now.format(DateTimeFormatter.ofPattern("HH:mm")), style = wMono(28, p.ink, FontWeight.Medium, 0f))
+                        Box(Modifier.size(width = 10.dp, height = 26.dp).background(p.ink))
                     }
                 }
             }
-            if (UiPrefs.micro) {
-                HoursScale(LocalTime.now().hour)
-                SpecLine("WDGTS", "v$version")
+            Text("WK ${today.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)} · $zone", style = wMono(11, p.soft, FontWeight.Medium, 1.4f))
+
+            // ---- the HUD, live
+            Spacer(Modifier.height(6.dp))
+            if (UiPrefs.micro) Callout("HUD · LIVE")
+            var heroAt by remember { mutableStateOf(Offset.Zero) }
+            val heroShape = RoundedCornerShape(26.dp)
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(150.dp)
+                    .onGloballyPositioned { heroAt = it.boundsInRoot().center }
+                    .clip(heroShape)
+                    .then(if (p.brick) Modifier.border(1.5.dp, p.ink, heroShape) else Modifier)
+                    .clickable { view.tick(); go(Screen.Hud, heroAt) },
+            ) {
+                WidgetImage(Kinds.Hud, Modifier.fillMaxSize(), radius = 26.dp)
             }
 
-            // ---- widgets
+            // ---- the wall
             WLabel("Widgets", count = 8)
-            WTile(
-                Modifier.fillMaxWidth().height(236.dp), Icons.Rounded.Dashboard, "HUD", "5×2 · live", Poly.Sunny, Poly.Cookie9,
-                preview = Kinds.Hud,
-            ) { go(Screen.Hud, it) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                WTile(
-                    Modifier.weight(1f).height(tall), Icons.Rounded.NightsStay, "Panchang", "%.2f, %.2f".format(Prefs.lat(c), Prefs.lon(c)),
-                    Poly.Cookie6, Poly.Circle, preview = Kinds.Tithi,
-                ) { go(Screen.Panchang, it) }
-                WTile(
-                    Modifier.weight(1f).height(tall), Icons.Rounded.LocalFireDepartment, "Streaks", "${STREAKS.size} tiles",
-                    Poly.Flower, Poly.Puffy, preview = Kinds.Streaks,
-                ) { go(Screen.Streaks, it) }
+            BrickRow {
+                BrickPill("Panchang", icon = Icons.Rounded.NightsStay) { go(Screen.Panchang, it) }
+                BrickPill("Streaks", "${STREAKS.size}", Icons.Rounded.LocalFireDepartment, hollow = true) { go(Screen.Streaks, it) }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                WTile(
-                    Modifier.weight(1f).height(tall), Icons.Rounded.HourglassBottom, "Countdown", "$daysLeft days left",
-                    Poly.Pentagon, Poly.Cookie12, preview = Kinds.CountdownSwiss,
-                ) { go(Screen.Countdown, it) }
-                WTile(
-                    Modifier.weight(1f).height(tall), Icons.Rounded.SportsSoccer, "Sports", "team ${Prefs.teamId(c)} · F1",
-                    Poly.SoftBurst, Poly.Sunny, preview = Kinds.Team,
-                ) { go(Screen.Sports, it) }
+            BrickRow(end = true) {
+                BrickPill("Countdown", "${daysLeft}D", Icons.Rounded.HourglassBottom, hollow = true) { go(Screen.Countdown, it) }
+                BrickPill("Sports", "F1", Icons.Rounded.SportsSoccer) { go(Screen.Sports, it) }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                WTile(
-                    Modifier.weight(1f).height(tall), Icons.Rounded.MusicNote, "Music", "3 widgets",
-                    Poly.Cookie9, Poly.Flower, preview = Kinds.MusicRound,
-                ) { go(Screen.Music, it) }
-                WTile(
-                    Modifier.weight(1f).height(tall), Icons.Rounded.Translate, "Study", "kanji · N${Prefs.jlpt(c)}",
-                    Poly.Sunny, Poly.Pentagon, preview = Kinds.Kanji,
-                ) { go(Screen.Study, it) }
+            BrickRow {
+                BrickPill("Music", "3", Icons.Rounded.MusicNote) { go(Screen.Music, it) }
+                BrickPill("Study", "N${Prefs.jlpt(c)}", Icons.Rounded.Translate, hollow = true) { go(Screen.Study, it) }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                WTile(
-                    Modifier.weight(1f).height(tall), Icons.Rounded.MenuBook, "Wikipedia", "daily article",
-                    Poly.Puffy, Poly.Cookie6, preview = Kinds.Wiki,
-                ) { go(Screen.Wiki, it) }
-                WTile(
-                    Modifier.weight(1f).height(tall), Icons.Rounded.Add, "Widgets", "${Kinds.all.size} to add",
-                    Poly.Cookie12, Poly.SoftBurst, loud = true,
-                ) { go(Screen.Gallery, it) }
+            BrickRow(end = true) {
+                BrickPill("Wikipedia", icon = Icons.Rounded.MenuBook, hollow = true) { go(Screen.Wiki, it) }
+                BrickPill("Add", "${Kinds.all.size}", Icons.Rounded.Add, loud = true) { go(Screen.Gallery, it) }
             }
 
-            // ---- system
             WLabel("System", count = 2)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                WTile(
-                    Modifier.weight(1f).height(150.dp), Icons.Rounded.Key, "Access", "$granted/2 granted",
-                    Poly.Puffy, Poly.Flower,
-                ) { go(Screen.Connections, it) }
-                WTile(
-                    Modifier.weight(1f).height(150.dp), Icons.Rounded.Palette, "Look", "${UiPrefs.appearance} · ${if (UiPrefs.materialYou) "material you" else "acid"}",
-                    Poly.Cookie12, Poly.Cookie6,
-                ) { go(Screen.Look, it) }
+            BrickRow {
+                BrickPill("Access", "$granted/2", Icons.Rounded.Key, hollow = true, hatched = granted < 2) { go(Screen.Connections, it) }
+                BrickPill("Look", if (p.brick) "BRICK" else "FLOW", Icons.Rounded.Palette) { go(Screen.Look, it) }
             }
 
-            // ---- footer
             Spacer(Modifier.height(10.dp))
-            if (UiPrefs.micro) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SixRay(color = p.soft, dp = 9.dp)
-                    Text("WDGTS_SYS_V$version", style = wMono(10, p.soft, FontWeight.Medium, 1.6f))
-                }
-            }
+            Text("WDGTS V$version", style = wMono(10, p.soft, FontWeight.Medium, 1.6f))
             Spacer(Modifier.height(24.dp))
         }
+    }
+}
+
+/** One row of the wall: pills hug their content and sit flush left, or flush right on every other row. */
+@Composable
+private fun BrickRow(end: Boolean = false, content: @Composable FlowRowScope.() -> Unit) {
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, if (end) Alignment.End else Alignment.Start),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        content = content,
+    )
+}
+
+/**
+ * One destination. [hollow] makes it an outline in Flow (Brick is always outlined), [loud] fills it solid, [hatched]
+ * stripes it. It squares off a little while pressed. onClick hands back its centre, so the screen can grow out of it.
+ */
+@Composable
+private fun BrickPill(
+    label: String,
+    sub: String? = null,
+    icon: ImageVector? = null,
+    hollow: Boolean = false,
+    loud: Boolean = false,
+    hatched: Boolean = false,
+    onClick: (Offset) -> Unit,
+) {
+    val p = LocalW.current
+    val view = LocalView.current
+    val source = remember { MutableInteractionSource() }
+    val t = pressMorph(source)
+    var centre by remember { mutableStateOf(Offset.Zero) }
+    val outlined = (hollow || p.brick) && !loud
+    val shape = RoundedCornerShape((28f - 14f * t).dp)
+    val fg = if (loud) p.onAcid else p.ink
+    Row(
+        Modifier
+            .height(56.dp)
+            .onGloballyPositioned { centre = it.boundsInRoot().center }
+            .clip(shape)
+            .background(if (loud) p.acid else if (outlined) Color.Transparent else p.surface)
+            .then(if (outlined || loud) Modifier.border(1.5.dp, if (loud) p.acid else p.ink, shape) else Modifier)
+            .then(if (hatched) Modifier.hatch(p.ink.copy(alpha = 0.22f)) else Modifier)
+            .clickable(interactionSource = source, indication = null) { view.tick(); onClick(centre) }
+            .padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (icon != null) Icon(icon, null, Modifier.size(22.dp), tint = fg)
+        Text(label.uppercase(), style = wDisplay(21, fg, wdth = 80f, lineHeight = 24, spacing = 0f), maxLines = 1, softWrap = false)
+        if (sub != null) Text(sub.uppercase(), style = wMono(11, if (loud) p.onAcid else p.soft, FontWeight.Bold, 1f), maxLines = 1, softWrap = false)
+    }
+}
+
+@Composable
+private fun HeaderCell(content: @Composable () -> Unit) {
+    Box(Modifier.height(44.dp), contentAlignment = Alignment.CenterStart) { content() }
+}
+
+/** A word set inside a pill, as the HUD sets a date: filled, or just an outline. */
+@Composable
+private fun InlinePill(text: String, filled: Boolean) {
+    val p = LocalW.current
+    Box(
+        Modifier
+            .clip(CircleShape)
+            .background(if (filled) p.ink else Color.Transparent)
+            .border(if (filled) 0.dp else 2.dp, p.ink, CircleShape)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, style = wMono(28, if (filled) p.paper else p.ink, FontWeight.Bold, 0f))
+    }
+}
+
+/** A plus in a box, a dotted leader and a caption: the Nothing clockface's way of pointing at something. */
+@Composable
+private fun Callout(text: String) {
+    val p = LocalW.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(22.dp)) {
+            val w = 1.5f * density
+            drawRect(p.soft, style = Stroke(w))
+            val r = size.minDimension * 0.22f
+            drawLine(p.soft, Offset(center.x - r, center.y), Offset(center.x + r, center.y), strokeWidth = w)
+            drawLine(p.soft, Offset(center.x, center.y - r), Offset(center.x, center.y + r), strokeWidth = w)
+        }
+        Box(
+            Modifier.width(36.dp).height(22.dp).drawBehind {
+                drawLine(
+                    p.soft, Offset(0f, size.height / 2f), Offset(size.width, size.height / 2f), strokeWidth = 2f,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 7f)),
+                )
+            },
+        )
+        Text(text.uppercase(), style = wMono(11, p.ink, FontWeight.Bold, 1.6f))
     }
 }

@@ -934,19 +934,23 @@ private fun LookScreen(onBack: () -> Unit) {
         runCatching { c.packageManager.getPackageInfo(c.packageName, 0).versionName }.getOrNull() ?: "dev"
     }
     val appearance = listOf("system", "light", "dark")
+    val themes = listOf("flow", "brick")
 
     WSubFrame(onBack) {
         WTitle("Look")
         WCaption("This app only; the widgets have their own settings")
-        WPlate("Appearance", "Follow the phone, or force one side.", count = 3) {
-            WChips(listOf("System", "Light", "Dark"), appearance.indexOf(UiPrefs.appearance).coerceAtLeast(0)) {
+        WPlate("Theme", "Flow is black with filled pills. Brick is paper with outlines.", count = 2) {
+            WChips(listOf("Flow", "Brick"), themes.indexOf(UiPrefs.theme).coerceAtLeast(0)) { UiPrefs.setTheme(c, themes[it]) }
+        }
+        WPlate("Appearance", "Theme keeps the theme's own side. Or force one.", count = 3) {
+            WChips(listOf("Theme", "Light", "Dark"), appearance.indexOf(UiPrefs.appearance).coerceAtLeast(0)) {
                 UiPrefs.setAppearance(c, appearance[it])
             }
         }
         WBlock(
             "App",
             listOf(
-                WItem("Material You", "Swap the acid green for the system accent colour.", UiPrefs.materialYou, { UiPrefs.setMaterialYou(c, it) }),
+                WItem("Material You", "Swap black and white for the system accent colour.", UiPrefs.materialYou, { UiPrefs.setMaterialYou(c, it) }),
                 WItem("Micrographics", "The small technical marks. Off keeps it clean.", UiPrefs.micro, { UiPrefs.setMicro(c, it) }),
                 WItem("Reduce motion", "Skip the springs and entrances.", UiPrefs.reducedMotion, { UiPrefs.setReducedMotion(c, it) }),
                 WItem("Haptics", "Taps and toggles.", UiPrefs.haptics, { UiPrefs.setHaptics(c, it) }),

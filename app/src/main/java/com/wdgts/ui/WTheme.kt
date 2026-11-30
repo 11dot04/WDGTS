@@ -42,7 +42,10 @@ object UiPrefs {
     /** Swap the acid green for the system accent colour. */
     var materialYou by mutableStateOf(false); private set
 
-    /** "system", "light" or "dark". */
+    /** "flow" (black, filled pills, the Nothing side) or "brick" (paper, outlined pills, the Strava side). */
+    var theme by mutableStateOf("flow"); private set
+
+    /** "system" (really: whichever side the theme lives on), "light" or "dark". */
     var appearance by mutableStateOf("system"); private set
     var reducedMotion by mutableStateOf(false); private set
     var haptics by mutableStateOf(true); private set
@@ -59,6 +62,7 @@ object UiPrefs {
         val s = sp(c)
         materialYou = s.getBoolean("material_you", false)
         appearance = s.getString("appearance", "system") ?: "system"
+        theme = s.getString("theme", "flow") ?: "flow"
         reducedMotion = s.getBoolean("reduced_motion", false)
         haptics = s.getBoolean("haptics", true)
         micro = s.getBoolean("micro", true)
@@ -66,6 +70,7 @@ object UiPrefs {
     }
 
     fun setMaterialYou(c: Context, v: Boolean) { materialYou = v; sp(c).edit().putBoolean("material_you", v).apply() }
+    fun setTheme(c: Context, v: String) { theme = v; sp(c).edit().putString("theme", v).apply() }
     fun setAppearance(c: Context, v: String) { appearance = v; sp(c).edit().putString("appearance", v).apply() }
     fun setReducedMotion(c: Context, v: Boolean) { reducedMotion = v; sp(c).edit().putBoolean("reduced_motion", v).apply() }
     fun setHaptics(c: Context, v: Boolean) { haptics = v; sp(c).edit().putBoolean("haptics", v).apply() }
@@ -75,61 +80,78 @@ object UiPrefs {
 
 // ==========================================================
 // PALETTE
-// Same three roles as the widgets and as microtag:
+// Two themes, both monochrome: the only colour in the app is what the widgets themselves carry (crests, album art,
+// the moon). Same roles as before:
 //   paper    the page
-//   ink      text
-//   acid     everything switched on (the loud colour)
-// Fixed ink, paper and acid green by default, exactly the widgets' own set. Material You swaps the acid
-// and the greys for the system palette.
+//   ink      text, outlines, and everything switched on
+//   surface  the fill of a pill or plate (Brick has none: it is paper, and the shape is drawn as an outline)
+// FLOW is black with filled pills, BRICK is paper with outlined ones. Material You swaps the ink for the system accent.
 // ==========================================================
 @Immutable
 class WPalette(
     val dark: Boolean,
+    /** Brick: shapes are outlines, not fills. */
+    val brick: Boolean,
     val paper: Color,
     val ink: Color,
     val soft: Color,
     val surface: Color,
     val outline: Color,
+    /** What "on" is filled with. Plain ink, unless Material You swaps it for the accent. */
     val acid: Color,
     val onAcid: Color,
-    /** The accent as text: acid green is unreadable on paper, so the light palette uses a deep olive. */
     val acidText: Color,
 )
 
-private val Acid = Color(0xFFC6F135)
+private fun fixedPalette(dark: Boolean, brick: Boolean) = when {
+    !brick && dark -> WPalette(
+        dark = true, brick = false,
+        paper = Color(0xFF0A0A0A), ink = Color(0xFFF2F2EE), soft = Color(0xFF8A8A85),
+        surface = Color(0xFF1A1A19), outline = Color(0xFF383836),
+        acid = Color(0xFFF2F2EE), onAcid = Color(0xFF0A0A0A), acidText = Color(0xFFF2F2EE),
+    )
+    !brick -> WPalette(
+        dark = false, brick = false,
+        paper = Color(0xFFF2F2EE), ink = Color(0xFF0A0A0A), soft = Color(0xFF6C6C67),
+        surface = Color(0xFFE3E3DD), outline = Color(0xFFC6C6BF),
+        acid = Color(0xFF0A0A0A), onAcid = Color(0xFFF2F2EE), acidText = Color(0xFF0A0A0A),
+    )
+    dark -> WPalette(
+        dark = true, brick = true,
+        paper = Color(0xFF16181C), ink = Color(0xFFF2F2EE), soft = Color(0xFF8D9097),
+        surface = Color(0xFF16181C), outline = Color(0xFF3A3D43),
+        acid = Color(0xFFF2F2EE), onAcid = Color(0xFF16181C), acidText = Color(0xFFF2F2EE),
+    )
+    else -> WPalette(
+        dark = false, brick = true,
+        paper = Color(0xFFEFEFEA), ink = Color(0xFF0A0A0A), soft = Color(0xFF6C6C67),
+        surface = Color(0xFFEFEFEA), outline = Color(0xFFC6C6BF),
+        acid = Color(0xFF0A0A0A), onAcid = Color(0xFFEFEFEA), acidText = Color(0xFF0A0A0A),
+    )
+}
 
-private fun fixedPalette(dark: Boolean) = if (dark) WPalette(
-    dark = true,
-    paper = Color(0xFF0C0C0C), ink = Color(0xFFF3F1EA), soft = Color(0xFF8E8C85),
-    surface = Color(0xFF1B1B19), outline = Color(0xFF3A3935),
-    acid = Acid, onAcid = Color(0xFF0C0C0C), acidText = Acid,
-) else WPalette(
-    dark = false,
-    paper = Color(0xFFF3F1EA), ink = Color(0xFF0C0C0C), soft = Color(0xFF6E6C66),
-    surface = Color(0xFFE5E2D7), outline = Color(0xFFC9C5B8),
-    acid = Acid, onAcid = Color(0xFF0C0C0C), acidText = Color(0xFF4A6300),
-)
-
-private fun dynamicPalette(c: Context, dark: Boolean): WPalette {
+private fun dynamicPalette(c: Context, dark: Boolean, brick: Boolean): WPalette {
     val cs = if (dark) dynamicDarkColorScheme(c) else dynamicLightColorScheme(c)
     return WPalette(
-        dark = dark,
+        dark = dark, brick = brick,
         paper = cs.surface, ink = cs.onSurface, soft = cs.onSurfaceVariant,
-        surface = cs.surfaceContainerHigh, outline = cs.outlineVariant,
+        surface = if (brick) cs.surface else cs.surfaceContainerHigh, outline = cs.outlineVariant,
         acid = cs.primary, onAcid = cs.onPrimary, acidText = cs.primary,
     )
 }
 
-val LocalW = staticCompositionLocalOf { fixedPalette(true) }
+val LocalW = staticCompositionLocalOf { fixedPalette(true, false) }
 
 @Composable
 fun WdgtsTheme(content: @Composable () -> Unit) {
     val ctx = LocalContext.current
     UiPrefs.load(ctx)
     val systemDark = isSystemInDarkTheme()
-    val dark = when (UiPrefs.appearance) { "light" -> false; "dark" -> true; else -> systemDark }
+    val brick = UiPrefs.theme == "brick"
+    // "System" now means "the theme's own side": Flow is black-first, Brick is paper-first.
+    val dark = when (UiPrefs.appearance) { "light" -> false; "dark" -> true; else -> !brick }
     val you = UiPrefs.materialYou
-    val palette = remember(dark, you) { if (you) dynamicPalette(ctx, dark) else fixedPalette(dark) }
+    val palette = remember(dark, brick, you) { if (you) dynamicPalette(ctx, dark, brick) else fixedPalette(dark, brick) }
 
     // The system bars' icons follow the app's own light or dark, which may differ from the phone's.
     val view = LocalView.current
