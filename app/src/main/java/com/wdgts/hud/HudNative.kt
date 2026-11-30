@@ -21,6 +21,7 @@ import com.wdgts.hud.engine.GlyphToken
 import com.wdgts.hud.engine.HudGlyph
 import com.wdgts.hud.engine.HudRules
 import com.wdgts.hud.engine.IconPill
+import com.wdgts.hud.engine.LevelPill
 import com.wdgts.hud.engine.OutlinePill
 import com.wdgts.hud.engine.TapRef
 import com.wdgts.hud.engine.Text
@@ -78,6 +79,9 @@ object HudNativePrefs {
     const val EVENT_LEAD = "event_lead"          // minutes
     const val ALARM = "alarm_on"
     const val ALARM_LEAD = "alarm_lead"          // minutes
+    const val LOOK_STEPS = "look_steps"          // 0 classic, 1 gauge, 2 vary by day
+    const val LOOK_AQI = "look_aqi"
+    const val LOOK_SUN = "look_sun"
     const val SEEN_N = "seen_n"                  // unlocks after which an ambient item steps aside; 0 = never
 }
 
@@ -232,6 +236,12 @@ object Aqi {
  * and [HudPlan] places them. Ranking classes: 0 urgent, 1 timed (shown in their window), 3 ambient (steps, countdowns).
  */
 object HudNative {
+    /** Whether the gauge look is on today for the complication whose look is stored under [key] (0 classic, 1 gauge, 2 varies by day). */
+    fun gaugeToday(c: Context, key: String): Boolean {
+        val v = HudNativePrefs.num(c, key, 0)
+        return v == 1 || (v == 2 && LocalDate.now().toEpochDay() % 2L == 0L)
+    }
+
     private fun tap(action: String) = TapRef(HudSources.LOCAL, action)
     private const val MIN = 60_000L
 
@@ -259,14 +269,19 @@ object HudNative {
             "SUNSET" to Astro.sunsetMs(today, zone, lat, lon),
         )
         val (name, at) = events.firstOrNull { (_, t) -> now >= t - before && now <= t + after } ?: return null
-        return sunBlock(c, name, at, now, zone)
+        return sunBlock(c, name, at, now, zone, gaugeToday(c, HudNativePrefs.LOOK_SUN), before)
     }
 
-    fun sunBlock(c: Context, name: String, at: Long, now: Long, zone: ZoneId): Block {
+    /** [gauge]: the name sits in a pill that fills as the moment comes ([before] ms ahead of it), with the countdown after it. */
+    fun sunBlock(c: Context, name: String, at: Long, now: Long, zone: ZoneId, gauge: Boolean = false, before: Long = 30 * MIN): Block {
         val t = tap(HudSources.SETTINGS)
         val line = ArrayList<Token>()
         line += GlyphToken(HudGlyph.TWILIGHT, t)
-        if (now < at) {
+        if (gauge) {
+            val frac = if (now >= at) 1f else (1f - (at - now).toFloat() / before).coerceIn(0f, 1f)
+            line += LevelPill(frac, name, t)
+            if (now < at) line += countdown(minutesUntil(at, now), t) else line += OutlinePill(clock(c, at, zone), t)
+        } else if (now < at) {
             line += Text("$name IN", t)
             line += countdown(minutesUntil(at, now), t)
         } else {
@@ -416,13 +431,17 @@ object HudNative {
         val n = HudSteps.today(c) ?: return null
         val reached = n >= HudNativePrefs.num(c, HudNativePrefs.STEPS_GOAL, 10_000)
         if (!HudRelevance.allow(c, "steps", "${n / 1000}:$reached")) return null
-        return stepsBlock(n, reached)
+        return stepsBlock(n, reached, if (gaugeToday(c, HudNativePrefs.LOOK_STEPS)) n / HudNativePrefs.num(c, HudNativePrefs.STEPS_GOAL, 10_000).toFloat() else null)
     }
 
-    fun stepsBlock(n: Int, reached: Boolean): Block {
+    /** [frac] non-null is the gauge look: the count in a pill filled toward the goal, with the shoe after it. */
+    fun stepsBlock(n: Int, reached: Boolean, frac: Float? = null): Block {
         val t = tap(HudSources.SETTINGS)
         val line = ArrayList<Token>()
-        line += ChipSegment(GlyphKey(HudGlyph.STEPS), "%,d".format(Locale.US, n), 0, t, iconRight = true)
+        if (frac != null) {
+            line += LevelPill(frac, "%,d".format(Locale.US, n), t)
+            line += GlyphToken(HudGlyph.STEPS, t)
+        } else line += ChipSegment(GlyphKey(HudGlyph.STEPS), "%,d".format(Locale.US, n), 0, t, iconRight = true)
         if (reached) line += GlyphToken(HudGlyph.THUMB_UP, t)
         return Block("steps", listOf(line), pairable = true, droppable = true)
     }
@@ -443,12 +462,16 @@ object HudNative {
         val on = v >= thr || (was && v >= thr - margin)
         if (on != was) HudNativePrefs.setFlag(c, HudNativePrefs.AQI_ACTIVE, on)
         if (!on) return null
-        return aqiBlock(v)
+        val scale = if (HudNativePrefs.num(c, HudNativePrefs.AQI_SCALE, Aqi.US) == Aqi.INDIA) 500f else 300f
+        return aqiBlock(v, if (gaugeToday(c, HudNativePrefs.LOOK_AQI)) v / scale else null)
     }
 
-    fun aqiBlock(v: Int): Block {
+    /** [frac] non-null is the gauge look: the index in a pill filled to where it sits on its scale. */
+    fun aqiBlock(v: Int, frac: Float? = null): Block {
         val t = tap(HudSources.SETTINGS)
-        return Block("aqi", listOf(listOf<Token>(GlyphToken(HudGlyph.MASK, t), Text("AQI", t), OutlinePill("$v", t))), pairable = true, group = "weather")
+        val line = if (frac != null) listOf<Token>(GlyphToken(HudGlyph.MASK, t), LevelPill(frac, "AQI $v", t))
+        else listOf<Token>(GlyphToken(HudGlyph.MASK, t), Text("AQI", t), OutlinePill("$v", t))
+        return Block("aqi", listOf(line), pairable = true, group = "weather")
     }
 
     private val RAINING = setOf("RAINY", "DRIZZLE", "SHOWERS", "STORM")

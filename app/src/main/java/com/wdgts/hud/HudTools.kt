@@ -40,6 +40,14 @@ object HudTools {
     const val PARK = "park"
     const val TORCH = "torch"
     const val DND = "dnd"
+    const val POMO = "pomodoro"
+    const val LEVEL = "level"
+    const val BARO = "baro"
+    const val LIGHT = "light"
+    const val SPEED = "speed"
+    const val RINGER = "ringer"
+    const val COIN = "coin"
+    const val DICE = "dice"
 
     class Tool(val id: String, val label: String, val sub: String, val icon: String)
 
@@ -50,14 +58,25 @@ object HudTools {
         Tool(PARK, "Park here", "Saves the spot; tap again for the way back.", "remote_park"),
         Tool(TORCH, "Flashlight", "A switch for the torch.", "remote_torch"),
         Tool(DND, "Do not disturb", "A switch for the interruption filter.", "remote_dnd"),
+        Tool(POMO, "Pomodoro", "25 minutes of focus, then a 5-minute break.", "remote_pomodoro"),
+        Tool(LEVEL, "Level", "How far the phone is from flat.", "remote_level"),
+        Tool(BARO, "Barometer", "Air pressure and an altitude estimate.", "remote_baro"),
+        Tool(LIGHT, "Light", "The light around you, in lux.", "remote_light"),
+        Tool(SPEED, "Speed", "Your speed from GPS (needs location).", "remote_speed"),
+        Tool(RINGER, "Ringer", "Sound, vibrate or silent on each tap.", "remote_ringer"),
+        Tool(COIN, "Coin flip", "Heads or tails.", "remote_coin"),
+        Tool(DICE, "Dice", "Rolls a die, shown on your fingers.", "remote_dice"),
     )
+
+    /** The buttons the remote starts with; the rest are switched on in its settings. */
+    private val DEFAULT_ON = setOf(COMPASS, TIMER, STOPWATCH, PARK, TORCH, DND)
 
     private val main = Handler(Looper.getMainLooper())
     private fun sp(c: Context) = c.applicationContext.getSharedPreferences("hud_tools", Context.MODE_PRIVATE)
     private fun tap(id: String) = TapRef(HudSources.LOCAL, "TOOL:$id")
 
     // which tiles the remote shows, and which are wide
-    fun enabled(c: Context, id: String) = sp(c).getBoolean("on_$id", true)
+    fun enabled(c: Context, id: String) = sp(c).getBoolean("on_$id", id in DEFAULT_ON)
     fun setEnabled(c: Context, id: String, on: Boolean) = sp(c).edit().putBoolean("on_$id", on).apply()
     fun wide(c: Context, id: String) = sp(c).getBoolean("wide_$id", false)
     fun setWide(c: Context, id: String, on: Boolean) = sp(c).edit().putBoolean("wide_$id", on).apply()
@@ -67,10 +86,14 @@ object HudTools {
     @Volatile private var flashTool: String? = null
     @Volatile private var flashUntil = 0L
 
+    private var tilesAt = 0L
+
     fun refresh(c: Context) {
         val app = c.applicationContext
         HudWidget().refreshAll(app)
         HudRemoteWidget().refreshAll(app)
+        val now = System.currentTimeMillis()
+        if (now - tilesAt > 1_000L) { tilesAt = now; HudToolTiles.syncAll(app) }     // the quick settings tiles follow the same state
     }
 
     /** Puts [tool]'s output on the HUD for [ms] and clears it again by itself. */
@@ -99,8 +122,54 @@ object HudTools {
             PARK -> parkPress(app)
             TORCH -> torchToggle(app)
             DND -> dndToggle(app)
+            POMO -> pomoPress(app)
+            LEVEL -> liveToggle(app, LEVEL, 20_000L)
+            BARO -> liveToggle(app, BARO, 10_000L)
+            LIGHT -> liveToggle(app, LIGHT, 15_000L)
+            SPEED -> if (!hasLocation(app)) flash(app, "park_need", 6_000L) else liveToggle(app, SPEED, 30_000L)
+            RINGER -> ringerCycle(app)
+            COIN -> { coinResult = if (Math.random() < 0.5) "HEADS" else "TAILS"; flash(app, COIN, 6_000L) }
+            DICE -> { dieResult = 1 + (Math.random() * 6).toInt().coerceAtMost(5); flash(app, DICE, 6_000L) }
         }
     }
+
+    @Volatile private var coinResult = "HEADS"
+    @Volatile private var dieResult = 1
+
+    private fun liveToggle(c: Context, tool: String, ms: Long) {
+        if (HudLive.running(tool)) HudLive.stop(c) else HudLive.start(c, tool, ms)
+        flash(c, tool, ms)
+    }
+
+    // pomodoro: 25 minutes of focus, then 5 of break, then done; a press cancels
+    private fun pomoPress(c: Context) {
+        val p = sp(c)
+        if (p.getInt("pomo_phase", 0) != 0) p.edit().remove("pomo_end").putInt("pomo_phase", 0).apply() else startPomo(c, 1, 25)
+        refresh(c)
+    }
+
+    private fun startPomo(c: Context, phase: Int, minutes: Int) {
+        val e = System.currentTimeMillis() + minutes * 60_000L
+        sp(c).edit().putInt("pomo_phase", phase).putLong("pomo_end", e).apply()
+        Sched.arm(c, HudWidget::class.java, HudWidget.ACTION_TICK, e + 500L, 75)
+    }
+
+    private fun buzz(c: Context) { for (i in 0..2) main.postDelayed({ com.wdgts.core.Haptics.heavy(c) }, i * 350L) }
+
+    // ringer: sound -> vibrate -> (silent, when Do Not Disturb access allows it) -> sound
+    private fun ringerCycle(c: Context) {
+        val am = c.getSystemService(android.media.AudioManager::class.java)
+        val silentOk = c.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
+        val next = when (am.ringerMode) {
+            android.media.AudioManager.RINGER_MODE_NORMAL -> android.media.AudioManager.RINGER_MODE_VIBRATE
+            android.media.AudioManager.RINGER_MODE_VIBRATE -> if (silentOk) android.media.AudioManager.RINGER_MODE_SILENT else android.media.AudioManager.RINGER_MODE_NORMAL
+            else -> android.media.AudioManager.RINGER_MODE_NORMAL
+        }
+        runCatching { am.ringerMode = next }
+        flash(c, RINGER, 3_000L)
+    }
+
+    fun ringerMode(c: Context): Int = c.getSystemService(android.media.AudioManager::class.java).ringerMode
 
     // timer: 5 -> 10 -> 25 -> off
     private val PRESETS = intArrayOf(5, 10, 25)
@@ -123,6 +192,12 @@ object HudTools {
     /** Called when the HUD wakes: finishes a timer that has run out. */
     fun tick(c: Context) {
         val p = sp(c)
+        val pe = p.getLong("pomo_end", 0L)
+        if (pe in 1..System.currentTimeMillis()) {
+            buzz(c)
+            if (p.getInt("pomo_phase", 0) == 1) startPomo(c, 2, 5) else p.edit().remove("pomo_end").putInt("pomo_phase", 0).apply()
+            refresh(c)
+        }
         val end = p.getLong("timer_end", 0L)
         val now = System.currentTimeMillis()
         if (end in 1..now) {
@@ -224,6 +299,9 @@ object HudTools {
             PARK -> parked(c)
             TORCH -> torchOn()
             DND -> dndOn(c)
+            POMO -> p.getInt("pomo_phase", 0) != 0
+            LEVEL, BARO, LIGHT, SPEED -> HudLive.running(id)
+            RINGER -> ringerMode(c) != android.media.AudioManager.RINGER_MODE_NORMAL
             else -> false
         }
     }
@@ -259,6 +337,43 @@ object HudTools {
         return Block("tool", listOf(listOf<Token>(Text("CAR", t), OutlinePill(d, t), HeadingArrow(bearing, t), Text(cardinal(bearing), t))))
     }
 
+    fun pomoBlock(focus: Boolean, minutes: Int): Block =
+        Block("tool-pomo", listOf(listOf<Token>(Text(if (focus) "FOCUS" else "BREAK", tap(POMO))) + HudRules.countdownTokens(minutes, tap(POMO))))
+
+    fun levelBlock(deg: Float): Block {
+        val t = tap(LEVEL)
+        return Block("tool", listOf(listOf<Token>(Text("LEVEL", t), OutlinePill("%.1f°".format(Locale.US, deg), t)) + (if (deg < 1f) listOf<Token>(Text("FLAT", t)) else emptyList())))
+    }
+
+    fun lightBlock(lux: Float): Block = Block("tool", listOf(listOf<Token>(Text("LIGHT", tap(LIGHT)), OutlinePill("${Math.round(lux)} LX", tap(LIGHT)))))
+
+    fun baroBlock(hpa: Float, alt: Float): Block {
+        val t = tap(BARO)
+        return Block("tool", listOf(listOf<Token>(Text("BARO", t), OutlinePill("${Math.round(hpa)}", t), Text("HPA", t), OutlinePill("${Math.round(alt)}M", t))))
+    }
+
+    fun speedBlock(kmh: Float): Block {
+        val t = tap(SPEED)
+        return Block("tool", listOf(listOf<Token>(Text("SPEED", t), OutlinePill("${Math.round(kmh)}", t), Text("KMH", t))))
+    }
+
+    fun ringerBlock(mode: Int): Block {
+        val t = tap(RINGER)
+        val label = when (mode) {
+            android.media.AudioManager.RINGER_MODE_NORMAL -> "SOUND"
+            android.media.AudioManager.RINGER_MODE_VIBRATE -> "VIBRATE"
+            else -> "SILENT"
+        }
+        return Block("tool", listOf(listOf<Token>(Text("RINGER", t), Text(label, t), TogglePill(mode == android.media.AudioManager.RINGER_MODE_NORMAL, t))))
+    }
+
+    fun coinBlock(result: String): Block = Block("tool", listOf(listOf<Token>(Text("COIN", tap(COIN)), OutlinePill(result, tap(COIN)))))
+
+    fun diceBlock(n: Int): Block {
+        val t = tap(DICE)
+        return Block("tool", listOf(listOf<Token>(Text("DICE", t)) + HudRules.hands(n, 2).map { com.wdgts.hud.engine.GlyphToken(it, t) } + OutlinePill("$n", t)))
+    }
+
     fun textBlock(text: String): Block = Block("tool", listOf(listOf<Token>(Text(text, TapRef(HudSources.LOCAL, HudSources.SETTINGS)))))
 
     fun switchBlock(label: String, on: Boolean, tool: String): Block {
@@ -288,6 +403,13 @@ object HudTools {
                     else out += 0 to parkBlock(r[0], (r[1] + 360f) % 360f)
                 }
             }
+            LEVEL -> out += 0 to levelBlock(HudLive.value)
+            LIGHT -> out += 0 to lightBlock(HudLive.value)
+            BARO -> out += 0 to baroBlock(HudLive.value, HudLive.value2)
+            SPEED -> out += 0 to speedBlock(HudLive.value)
+            RINGER -> out += 0 to ringerBlock(ringerMode(c))
+            COIN -> out += 0 to coinBlock(coinResult)
+            DICE -> out += 0 to diceBlock(dieResult)
             "park_wait" -> out += 0 to textBlock("SAVING SPOT")
             "park_need" -> out += 0 to textBlock("ALLOW LOCATION")
             TORCH -> out += 0 to switchBlock("FLASHLIGHT", torchOn(), TORCH)
@@ -298,6 +420,8 @@ object HudTools {
         if (end > now) {
             if (flashing != TIMER) out += 3 to timerBlock(((end - now + 59_999L) / 60_000L).toInt())
         } else if (p.getLong("timer_done", 0L) > now) out += 0 to timerDoneBlock()
+        val pend = p.getLong("pomo_end", 0L)
+        if (pend > now && p.getInt("pomo_phase", 0) != 0) out += 3 to pomoBlock(p.getInt("pomo_phase", 0) == 1, ((pend - now + 59_999L) / 60_000L).toInt())
         val start = p.getLong("sw_start", 0L)
         if (start > 0L && flashing != STOPWATCH) out += 3 to stopwatchBlock(now - start, false, true)
         return out
@@ -311,7 +435,7 @@ object HudCompass {
     @Volatile var heading = 0f
     @Volatile private var until = 0L
     private var sm: SensorManager? = null
-    private var lastShown = -999f
+    private var lastShown = -1f
     private var lastAt = 0L
     private var declination = 0f
     private var app: Context? = null
@@ -339,7 +463,7 @@ object HudCompass {
             val now = System.currentTimeMillis()
             var step = Math.abs(heading - lastShown)
             if (step > 180f) step = 360f - step
-            if (now - lastAt >= 250L && step >= 3f) {
+            if (now - lastAt >= 250L && (lastShown < 0f || step >= 3f)) {
                 lastShown = heading
                 lastAt = now
                 app?.let { HudTools.refresh(it) }
@@ -356,6 +480,8 @@ object HudCompass {
         sm = s
         declination = runCatching { GeomagneticField(Prefs.lat(a).toFloat(), Prefs.lon(a).toFloat(), 0f, System.currentTimeMillis()).declination }.getOrDefault(0f)
         until = System.currentTimeMillis() + ms
+        lastShown = -1f
+        lastAt = 0L
         s.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
         main.postDelayed({ if (!running()) stop(a) }, ms + 100L)
     }
@@ -364,6 +490,84 @@ object HudCompass {
         sm?.unregisterListener(listener)
         sm = null
         until = 0L
+        HudTools.refresh(c)
+    }
+}
+
+/** Level, light, barometer and speed: one sensor (or GPS) for a short while, its latest value kept for the HUD line. */
+object HudLive {
+    @Volatile var value = 0f
+    @Volatile var value2 = 0f
+    @Volatile private var kind: String? = null
+    @Volatile private var until = 0L
+    private var app: Context? = null
+    private var sm: SensorManager? = null
+    private var lm: LocationManager? = null
+    private var lastShown = Float.NaN
+    private var lastAt = 0L
+    private val main = Handler(Looper.getMainLooper())
+
+    fun running(k: String? = null) = System.currentTimeMillis() < until && (k == null || kind == k)
+
+    private fun emit(v: Float, minStep: Float) {
+        val now = System.currentTimeMillis()
+        if (now - lastAt < 300L) return
+        if (!lastShown.isNaN() && Math.abs(v - lastShown) < minStep) return
+        lastShown = v
+        lastAt = now
+        app?.let { HudTools.refresh(it) }
+    }
+
+    private val sensors = object : SensorEventListener {
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        override fun onSensorChanged(e: SensorEvent) {
+            when (kind) {
+                HudTools.LEVEL -> {
+                    val g = Math.sqrt((e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]).toDouble()).toFloat().coerceAtLeast(0.1f)
+                    val tilt = Math.toDegrees(Math.acos((e.values[2] / g).toDouble().coerceIn(-1.0, 1.0))).toFloat()
+                    value = value * 0.7f + tilt * 0.3f
+                    emit(value, 0.2f)
+                }
+                HudTools.LIGHT -> { value = e.values[0]; emit(value, Math.max(2f, value * 0.08f)) }
+                HudTools.BARO -> {
+                    value = e.values[0]
+                    value2 = SensorManager.getAltitude(SensorManager.PRESSURE_STANDARD_ATMOSPHERE, value)
+                    emit(value, 0.05f)
+                }
+            }
+        }
+    }
+
+    private val gps = android.location.LocationListener { loc -> value = loc.speed * 3.6f; emit(value, 1f) }
+
+    fun start(c: Context, k: String, ms: Long) {
+        val a = c.applicationContext
+        stop(a)
+        app = a
+        kind = k
+        until = System.currentTimeMillis() + ms
+        lastShown = Float.NaN
+        value = 0f
+        value2 = 0f
+        if (k == HudTools.SPEED) {
+            lm = a.getSystemService(LocationManager::class.java)
+            runCatching { lm?.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, gps, Looper.getMainLooper()) }
+        } else {
+            val s = a.getSystemService(SensorManager::class.java)
+            val type = when (k) { HudTools.LEVEL -> Sensor.TYPE_ACCELEROMETER; HudTools.LIGHT -> Sensor.TYPE_LIGHT else -> Sensor.TYPE_PRESSURE }
+            val sensor = s.getDefaultSensor(type)
+            if (sensor != null) { sm = s; s.registerListener(sensors, sensor, SensorManager.SENSOR_DELAY_UI) }
+        }
+        main.postDelayed({ if (!running()) stop(a) }, ms + 100L)
+    }
+
+    fun stop(c: Context) {
+        sm?.unregisterListener(sensors)
+        sm = null
+        runCatching { lm?.removeUpdates(gps) }
+        lm = null
+        until = 0L
+        kind = null
         HudTools.refresh(c)
     }
 }
