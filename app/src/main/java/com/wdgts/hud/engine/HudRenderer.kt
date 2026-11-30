@@ -311,6 +311,25 @@ class HudRenderer(
                 }
                 c.restoreToCount(layer)
             }
+            is LevelPill -> {
+                val hh = ph * 0.92f
+                val top = cy - hh / 2f
+                val bot = cy + hh / 2f
+                val pill = Path().apply { addRoundRect(RectF(x, top, x + w, bot), hh / 2f, hh / 2f, Path.Direction.CW) }
+                val acc = accentNow
+                val base = if (acc != null) ink else Color.argb(110, Color.red(ink), Color.green(ink), Color.blue(ink))
+                knock.textSize = size(Hud.PILL_CAP, u)
+                val layer = c.saveLayer(x - 2f, cy - ph, x + w + 2f, cy + ph, null)
+                fill.color = base
+                c.drawPath(pill, fill)
+                c.save()
+                c.clipPath(pill)
+                fill.color = acc ?: ink
+                c.drawRect(x, top, x + w * t.frac.coerceIn(0f, 1f), bot, fill)
+                c.restore()
+                c.drawText(t.text, x + w / 2f - knock.measureText(t.text) / 2f, cy + Hud.PILL_CAP * u / 2f, knock)
+                c.restoreToCount(layer)
+            }
             is TogglePill -> {
                 val hh = ph * 0.84f
                 val sw = Hud.STROKE * u
@@ -324,15 +343,12 @@ class HudRenderer(
                 else { stroke.strokeWidth = sw * 0.85f; c.drawCircle(kx, cy, kr, stroke) }
             }
             is HeadingArrow -> {
-                val len = ph * 0.42f
+                val g = glyphs.glyph(HudGlyph.NEEDLE) ?: return
+                fill.color = ink
                 stroke.color = ink
-                stroke.strokeWidth = Hud.STROKE * u * 1.05f
                 val sv = c.save()
-                c.translate(x + w / 2f, cy)
-                c.rotate(-t.heading)                                          // the needle keeps pointing north as the phone turns
-                c.drawLine(0f, len * 0.85f, 0f, -len, stroke)
-                c.drawLine(-len * 0.55f, -len * 0.42f, 0f, -len, stroke)
-                c.drawLine(len * 0.55f, -len * 0.42f, 0f, -len, stroke)
+                c.rotate(-t.heading, x + w / 2f, cy)                         // the needle keeps pointing north as the phone turns
+                g.draw(c, x + (w - g.width * u) / 2f, cy - g.height * u / 2f, u, fill, stroke)
                 c.restoreToCount(sv)
             }
             is DotGrid -> {

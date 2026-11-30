@@ -23,9 +23,10 @@ class FlowLayout(
             Hud.PILL_H * 1.2f,
             2.6f + (if (t.icon != null) Hud.CHIP_ICON + (if (t.text.isNotEmpty()) 1.4f else 0f) else 0f) + m.pill(t.text) + 2.6f,
         )
-        is ChargePill -> 25.5f
+        is ChargePill -> 17.5f
         is TogglePill -> 14.5f
-        is HeadingArrow -> 9f
+        is LevelPill -> maxOf(18f, m.pill(t.text) + 7f)
+        is HeadingArrow -> 10.4f
         is DotGrid -> ((t.total + 1) / 2) * Hud.DOT * 0.95f + Hud.DOT * 0.5f
         is Tally -> tallyWidth(t.total)
         is IconPill -> Hud.ICONPILL_W

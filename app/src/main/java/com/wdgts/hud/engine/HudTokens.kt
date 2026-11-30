@@ -32,7 +32,10 @@ enum class HudGlyph(val res: String) {
 
     /** Material Symbols (rounded, filled) for the native complications; BALLOON and ZZZ are drawn in the Nothing style. */
     TWILIGHT("hud_m_twilight"), MASK("hud_m_masks"), THUMB_UP("hud_m_thumb_up"), STEPS("hud_m_steps"), ALARM("hud_m_alarm"),
-    BALLOON("hud_balloon"), ZZZ("hud_zzz");
+    BALLOON("hud_balloon"), ZZZ("hud_zzz"),
+
+    /** The arrow of the follow-up pill on its own, pointing up: the compass needle. */
+    NEEDLE("hud_needle");
 
     val isWeather get() = name in WEATHER
     val isHand get() = name.startsWith("HAND_")
@@ -101,6 +104,12 @@ data class ChipSegment(val icon: Any?, val text: String, val role: Int = 0, over
  * left; the percentage is knocked out of both.
  */
 data class ChargePill(val level: Int, val plugged: Boolean, val progress: Float = 1f, override val tap: TapRef? = null) : Token
+
+/**
+ * A gauge as a pill: solid, with the part up to [frac] (0..1) in the Material You accent and the text knocked out of both.
+ * The charging pill's language, for steps toward the goal, the air quality on its scale, the day until sunset.
+ */
+data class LevelPill(val frac: Float, val text: String, override val tap: TapRef? = null) : Token
 
 /** A switch: an outlined track with a knob. On = filled knob at the right, off = outlined knob at the left. */
 data class TogglePill(val on: Boolean, override val tap: TapRef? = null) : Token
