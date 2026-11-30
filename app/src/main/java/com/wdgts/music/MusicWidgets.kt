@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.graphics.Canvas
 import android.graphics.ColorMatrix
@@ -102,6 +103,14 @@ abstract class MusicBase : ImageWidget() {
     private val key: String get() = this::class.java.simpleName
     protected fun controlsOn(ctx: Context) = Prefs.musicControls(ctx, key)
 
+    /** Opens the player: the session's own now-playing screen if it offers one, else the app. Falls back to play/pause only when there is no player. */
+    protected fun openPlayer(ctx: Context): PendingIntent {
+        MusicState.controller?.sessionActivity?.let { return it }
+        val launch = MusicState.pkg.takeIf { it.isNotBlank() }?.let { ctx.packageManager.getLaunchIntentForPackage(it) }
+        return if (launch != null) PendingIntent.getActivity(ctx, 55, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        else broadcast(ctx, ACT_PP, 50)
+    }
+
     override fun onReceive(c: Context, i: Intent) {
         when (i.action) {
             ACT_PP -> { Haptics.click(c); MusicControl.send(c, MusicControl.Cmd.PLAY_PAUSE) }
@@ -113,7 +122,7 @@ abstract class MusicBase : ImageWidget() {
     }
 
     override fun bind(ctx: Context, rv: RemoteViews) {
-        rv.setOnClickPendingIntent(R.id.zone_main, broadcast(ctx, ACT_PP, 50))
+        rv.setOnClickPendingIntent(R.id.zone_main, openPlayer(ctx))
     }
 
     protected fun Canvas.idleCard(ctx: Context, w: Int, h: Int) {
@@ -483,7 +492,7 @@ private class DepthScene(val ctx: Context, val w: Int, val h: Int) {
             }
         }
         scrim = sc
-        artKey = "$ck|${MusicState.cleanTitle()}|$showArtist|$darkType|${sc != null}"
+        artKey = "$ck|${MusicState.cleanTitle()}|$showArtist|$darkType|${sc != null}|${MusicState.pkg}"
 
         // the lyric line being sung: one size for the whole song, wrapping to a second row instead of shrinking
         val line = if (lyricsOn) Lyrics.current(MusicState.positionMs()) else null
@@ -601,7 +610,7 @@ class MusicDepthWidget : MusicBase() {
     override val layoutRes: Int = R.layout.widget_music_depth
 
     override fun bind(ctx: Context, rv: RemoteViews) {
-        rv.setOnClickPendingIntent(R.id.zone_main, broadcast(ctx, ACT_PP, 50))
+        rv.setOnClickPendingIntent(R.id.zone_main, openPlayer(ctx))
         rv.setOnClickPendingIntent(R.id.zone_prev, broadcast(ctx, ACT_PREV, 51))
         rv.setOnClickPendingIntent(R.id.zone_next, broadcast(ctx, ACT_NEXT, 52))
         rv.setOnClickPendingIntent(R.id.zone_play, broadcast(ctx, ACT_PP, 53))
@@ -680,7 +689,7 @@ class MusicFrameWidget : MusicBase() {
 
     override fun bind(ctx: Context, rv: RemoteViews) {
         val on = controlsOn(ctx)
-        rv.setOnClickPendingIntent(R.id.zone_main, broadcast(ctx, ACT_PP, 50))
+        rv.setOnClickPendingIntent(R.id.zone_main, openPlayer(ctx))
         rv.setOnClickPendingIntent(R.id.zone_toggle, broadcast(ctx, ACT_TOGGLE, 54))
         rv.setOnClickPendingIntent(R.id.zone_play, broadcast(ctx, ACT_PP, 53))
         rv.setOnClickPendingIntent(R.id.zone_prev, broadcast(ctx, if (on) ACT_PREV else ACT_PP, 51))
@@ -786,7 +795,7 @@ class MusicRoundWidget : MusicBase() {
     override val layoutRes: Int = R.layout.widget_music_round
 
     override fun bind(ctx: Context, rv: RemoteViews) {
-        rv.setOnClickPendingIntent(R.id.zone_main, broadcast(ctx, ACT_PP, 50))
+        rv.setOnClickPendingIntent(R.id.zone_main, openPlayer(ctx))
         rv.setOnClickPendingIntent(R.id.zone_play, broadcast(ctx, ACT_PP, 53))
         rv.setOnClickPendingIntent(R.id.zone_prev, broadcast(ctx, ACT_PREV, 51))
         rv.setOnClickPendingIntent(R.id.zone_next, broadcast(ctx, ACT_NEXT, 52))
