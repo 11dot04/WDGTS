@@ -113,7 +113,7 @@ class TeamWidget : ImageWidget() {
         val oppLogo = if (m.teamIsHome) m.awayLogo else m.homeLogo
         Crest.load(ctx, oppLogo)?.let {
             val s = 0.80f * minOf(w, h)
-            silhouette(it, w - 0.55f * s, h - 0.70f * s, s, mix(b.paper, b.ink, 0.13f))
+            watermark(it, w - 0.55f * s, h - 0.70f * s, s, b.ink, b.paper)
         }
 
         // header, straight on the ground: "NEXT · AWAY", a rule running out to the competition on the right, and the
@@ -223,6 +223,30 @@ class TeamWidget : ImageWidget() {
         label(m.homeAbbr.uppercase(), pad, fy, 5.4f * u, fg, mono, Paint.Align.LEFT, 0.06f, Fonts.monoW(700))
         label(m.awayAbbr.uppercase(), w - pad, fy, 5.4f * u, fg, mono, Paint.Align.RIGHT, 0.06f, Fonts.monoW(700))
         label(leagueTag(m.league), w / 2f, fy, 4.6f * u, soft, mono, Paint.Align.CENTER, 0.08f, Fonts.monoW(450))
+    }
+
+    /**
+     * The crest as a quiet watermark that keeps its detail: its luminance picks between two tones close to the card's own,
+     * so a round crest (Manchester City) is not just a disc.
+     */
+    private fun Canvas.watermark(bmp: Bitmap, left: Float, top: Float, size: Float, ink: Int, paper: Int) {
+        val lo = mix(paper, ink, 0.06f)
+        val hi = mix(paper, ink, 0.26f)
+        fun ch(f: (Int) -> Int): FloatArray {
+            val a = f(lo).toFloat()
+            val d = (f(hi) - f(lo)) / 255f
+            return floatArrayOf(d * 0.299f, d * 0.587f, d * 0.114f, 0f, a)
+        }
+        val r = ch { android.graphics.Color.red(it) }
+        val g = ch { android.graphics.Color.green(it) }
+        val b = ch { android.graphics.Color.blue(it) }
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).also {
+            it.colorFilter = ColorMatrixColorFilter(ColorMatrix(floatArrayOf(*r, *g, *b, 0f, 0f, 0f, 1f, 0f)))
+        }
+        val s = size / maxOf(bmp.width, bmp.height)
+        val dw = bmp.width * s
+        val dh = bmp.height * s
+        drawBitmap(bmp, null, RectF(left + (size - dw) / 2, top + (size - dh) / 2, left + (size + dw) / 2, top + (size + dh) / 2), paint)
     }
 
     /** Crest drawn as a one-colour duotone (luminance -> [tint]) so it matches the card. */
