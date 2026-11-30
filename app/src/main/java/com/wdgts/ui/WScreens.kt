@@ -294,6 +294,7 @@ private fun HudComplicationsScreen(onBack: () -> Unit, go: (Screen) -> Unit) {
 
         WLabel("On the clock")
         WCard("Sunrise and sunset", "SUNSET IN 20 MIN, then the time until the window closes.", sun, { sun = it; HudNativePrefs.setFlag(c, HudNativePrefs.SUN, it); refresh() }) {
+            HudNumber("Look", HudNativePrefs.LOOK_SUN, 0, listOf(0, 1, 2), { listOf("Classic", "Gauge", "Vary by day")[it] }, "Gauge: the name in a pill that fills as it comes.") { refresh() }
             HudNumber("Starts before", HudNativePrefs.SUN_BEFORE, 30, listOf(15, 30, 45, 60), min) { refresh() }
             HudNumber("Stays after", HudNativePrefs.SUN_AFTER, 15, listOf(0, 15, 30), min) { refresh() }
         }
@@ -335,6 +336,7 @@ private fun HudComplicationsScreen(onBack: () -> Unit, go: (Screen) -> Unit) {
 
         WLabel("Body and air")
         WCard("Steps", "A shoe, the count, and a thumbs up once the goal is reached.", steps, { steps = it; HudNativePrefs.setFlag(c, HudNativePrefs.STEPS, it); refresh() }) {
+            HudNumber("Look", HudNativePrefs.LOOK_STEPS, 0, listOf(0, 1, 2), { listOf("Classic", "Gauge", "Vary by day")[it] }, "Gauge: the count in a pill filled toward the goal.") { refresh() }
             HudNumber("Goal", HudNativePrefs.STEPS_GOAL, 10_000, listOf(6_000, 8_000, 10_000, 12_000), { "%,d".format(it) }) { refresh() }
             WSetting("Counted by", "The phone's step sensor needs no account. Health Connect matches your watch or Google Fit.") {
                 WChips(listOf("This phone", "Health Connect"), stepsSrc) { stepsSrc = it; HudNativePrefs.setNum(c, HudNativePrefs.STEPS_SRC, it); refresh() }
@@ -351,6 +353,7 @@ private fun HudComplicationsScreen(onBack: () -> Unit, go: (Screen) -> Unit) {
             WSetting("Scale", "India's index is worked out from 24 hours of PM2.5 and PM10, as the CPCB defines it.") {
                 WChips(listOf("US AQI", "India (national AQI)"), aqiScale) { aqiScale = it; HudNativePrefs.setNum(c, HudNativePrefs.AQI_SCALE, it); refresh() }
             }
+            HudNumber("Look", HudNativePrefs.LOOK_AQI, 0, listOf(0, 1, 2), { listOf("Classic", "Gauge", "Vary by day")[it] }, "Gauge: the index in a pill filled to where it sits on its scale.") { refresh() }
             if (aqiScale == Aqi.US) HudNumber("Shows from", HudNativePrefs.AQI_THR, 150, listOf(100, 150, 200, 300), { "$it" }) { refresh() }
             else HudNumber("Shows from", HudNativePrefs.AQI_THR_IN, 200, listOf(100, 200, 300, 400), { "$it" }) { refresh() }
             HudNumber("Leaves when it drops by", HudNativePrefs.AQI_MARGIN, 5, listOf(0, 5, 10, 20), { "$it" }, "Keeps it from flickering around the limit.") { refresh() }
@@ -400,7 +403,7 @@ private fun HudRemoteScreen(onBack: () -> Unit) {
     fun refresh() { HudRemoteWidget().refreshAll(c.applicationContext) }
     WSubFrame(onBack) {
         WTitle("Remote")
-        WCaption("Buttons for the HUD remote widget. Resize the widget and the grid follows; what a button does shows on the HUD.")
+        WCaption("Buttons for the HUD remote widget. Resize the widget and the grid follows; what a button does shows on the HUD. Every button is also a Quick Settings tile: add it from the panel's edit screen.")
         for (t in HudTools.ALL) {
             var on by remember { mutableStateOf(HudTools.enabled(c, t.id)) }
             var wide by remember { mutableStateOf(HudTools.wide(c, t.id)) }
