@@ -178,6 +178,64 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/f1_widget_info" />
         </receiver>
 
+        <!-- the HUD remote's buttons as Quick Settings tiles -->
+        <service android:name=".hud.ToolTileCompass" android:exported="true" android:label="Compass"
+            android:icon="@drawable/tile_compass" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <service android:name=".hud.ToolTileTimer" android:exported="true" android:label="Timer"
+            android:icon="@drawable/tile_timer" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <service android:name=".hud.ToolTileStopwatch" android:exported="true" android:label="Stopwatch"
+            android:icon="@drawable/tile_stopwatch" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <service android:name=".hud.ToolTilePark" android:exported="true" android:label="Park here"
+            android:icon="@drawable/tile_park" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <service android:name=".hud.ToolTileTorch" android:exported="true" android:label="Flashlight"
+            android:icon="@drawable/tile_torch" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <service android:name=".hud.ToolTileDnd" android:exported="true" android:label="Do not disturb"
+            android:icon="@drawable/tile_dnd" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <service android:name=".hud.ToolTilePomodoro" android:exported="true" android:label="Pomodoro"
+            android:icon="@drawable/tile_pomodoro" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <service android:name=".hud.ToolTileLevel" android:exported="true" android:label="Level"
+            android:icon="@drawable/tile_level" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <service android:name=".hud.ToolTileBaro" android:exported="true" android:label="Barometer"
+            android:icon="@drawable/tile_baro" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <service android:name=".hud.ToolTileLight" android:exported="true" android:label="Light"
+            android:icon="@drawable/tile_light" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <service android:name=".hud.ToolTileSpeed" android:exported="true" android:label="Speed"
+            android:icon="@drawable/tile_speed" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <service android:name=".hud.ToolTileRinger" android:exported="true" android:label="Ringer"
+            android:icon="@drawable/tile_ringer" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <service android:name=".hud.ToolTileCoin" android:exported="true" android:label="Coin flip"
+            android:icon="@drawable/tile_coin" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+        <service android:name=".hud.ToolTileDice" android:exported="true" android:label="Dice"
+            android:icon="@drawable/tile_dice" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
+
         <receiver android:name=".hud.HudRemoteWidget" android:exported="true" android:label="@string/w_hud_remote">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
