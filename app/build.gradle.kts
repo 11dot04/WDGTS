@@ -63,6 +63,9 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics:$compose")
     implementation("androidx.compose.foundation:foundation:$compose")
     implementation("androidx.compose.animation:animation:$compose")
+    // Drawn, time-driven widgets (Android 15+ plays them in the launcher itself). Alpha: bump the version if it moves.
+    implementation("androidx.compose.remote:remote-creation-compose:1.0.0-alpha24")
+    implementation("androidx.compose.remote:remote-creation:1.0.0-alpha24")   // RcPlatformProfiles (the widget profile)
     // MaterialShapes (M3 Expressive), motion schemes and dynamic colour. Also gives RoundedPolygon.toPath().
     implementation("androidx.compose.material3:material3:1.5.0-beta02")
     implementation("androidx.graphics:graphics-shapes:1.1.0")
