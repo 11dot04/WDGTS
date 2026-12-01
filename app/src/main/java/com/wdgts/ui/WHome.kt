@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -131,7 +132,7 @@ fun WHome(go: (Screen, Offset) -> Unit) {
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(150.dp)
+                    .aspectRatio(Kinds.Hud.ratio)
                     .onGloballyPositioned { heroAt = it.boundsInRoot().center }
                     .clip(heroShape)
                     .then(if (p.brick) Modifier.border(1.5.dp, p.ink, heroShape) else Modifier)
@@ -148,10 +149,10 @@ fun WHome(go: (Screen, Offset) -> Unit) {
             }
             BrickRow(end = true) {
                 BrickPill("Countdown", "${daysLeft}D", Icons.Rounded.HourglassBottom, hollow = true) { go(Screen.Countdown, it) }
-                BrickPill("Sports", "F1", Icons.Rounded.SportsSoccer) { go(Screen.Sports, it) }
+                BrickPill("Music", "3", Icons.Rounded.MusicNote) { go(Screen.Music, it) }
             }
             BrickRow {
-                BrickPill("Music", "3", Icons.Rounded.MusicNote) { go(Screen.Music, it) }
+                BrickPill("Sports", "F1", Icons.Rounded.SportsSoccer) { go(Screen.Sports, it) }
                 BrickPill("Study", "N${Prefs.jlpt(c)}", Icons.Rounded.Translate, hollow = true) { go(Screen.Study, it) }
             }
             BrickRow(end = true) {
@@ -206,23 +207,23 @@ private fun BrickPill(
     val t = pressMorph(source)
     var centre by remember { mutableStateOf(Offset.Zero) }
     val outlined = (hollow || p.brick) && !loud
-    val shape = RoundedCornerShape((28f - 14f * t).dp)
+    val shape = RoundedCornerShape((24f - 12f * t).dp)
     val fg = if (loud) p.onAcid else p.ink
     Row(
         Modifier
-            .height(56.dp)
+            .height(48.dp)
             .onGloballyPositioned { centre = it.boundsInRoot().center }
             .clip(shape)
             .background(if (loud) p.acid else if (outlined) Color.Transparent else p.surface)
             .then(if (outlined || loud) Modifier.border(1.5.dp, if (loud) p.acid else p.ink, shape) else Modifier)
             .then(if (hatched) Modifier.hatch(p.ink.copy(alpha = 0.22f)) else Modifier)
             .clickable(interactionSource = source, indication = null) { view.tick(); onClick(centre) }
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (icon != null) Icon(icon, null, Modifier.size(22.dp), tint = fg)
-        Text(label.uppercase(), style = wDisplay(21, fg, wdth = 80f, lineHeight = 24, spacing = 0f), maxLines = 1, softWrap = false)
+        if (icon != null) Icon(icon, null, Modifier.size(18.dp), tint = fg)
+        Text(label.uppercase(), style = wDisplay(17, fg, wdth = 80f, lineHeight = 20, spacing = 0f), maxLines = 1, softWrap = false)
         if (sub != null) Text(sub.uppercase(), style = wMono(11, if (loud) p.onAcid else p.soft, FontWeight.Bold, 1f), maxLines = 1, softWrap = false)
     }
 }

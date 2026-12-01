@@ -101,13 +101,16 @@ class WPalette(
     val acid: Color,
     val onAcid: Color,
     val acidText: Color,
-)
+) {
+    /** What a shape's own edge is drawn with: full ink in Brick, the quiet outline in Flow. */
+    val line: Color get() = if (brick) ink else outline
+}
 
 private fun fixedPalette(dark: Boolean, brick: Boolean) = when {
     !brick && dark -> WPalette(
         dark = true, brick = false,
         paper = Color(0xFF0A0A0A), ink = Color(0xFFF2F2EE), soft = Color(0xFF8A8A85),
-        surface = Color(0xFF1A1A19), outline = Color(0xFF383836),
+        surface = Color(0xFF262625), outline = Color(0xFF4B4B48),
         acid = Color(0xFFF2F2EE), onAcid = Color(0xFF0A0A0A), acidText = Color(0xFFF2F2EE),
     )
     !brick -> WPalette(

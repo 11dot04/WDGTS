@@ -466,7 +466,7 @@ fun WSpec(vararg items: SpecItem) {
 /** A line of mono caps under a title. */
 @Composable
 fun WCaption(text: String, modifier: Modifier = Modifier) {
-    Text(text.uppercase(), style = wMono(11, LocalW.current.soft, FontWeight.Medium, 1.4f), modifier = modifier.padding(start = 2.dp, bottom = 4.dp))
+    Text(text, style = wBody(14, 500, LocalW.current.soft), modifier = modifier.padding(start = 2.dp, bottom = 4.dp))
 }
 
 /**
@@ -652,7 +652,7 @@ fun WChip(text: String, selected: Boolean, onClick: () -> Unit) {
         Modifier
             .clip(CircleShape)
             .background(fill)
-            .border(if (selected) 0.dp else 1.5.dp, if (p.brick) p.ink else p.outline, CircleShape)
+            .border(if (selected) 0.dp else 1.5.dp, p.line, CircleShape)
             .clickable { view.tick(); onClick() }
             .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
@@ -682,7 +682,7 @@ fun WPick(options: List<String>, selected: Int, onPick: (Int) -> Unit) {
                 Text(text, style = wBody(15, if (on) 700 else 600), modifier = Modifier.weight(1f).padding(end = 12.dp))
                 Box(
                     Modifier.size(22.dp).clip(CircleShape).background(if (on) p.acid else Color.Transparent)
-                        .border(if (on) 0.dp else 1.5.dp, p.outline, CircleShape),
+                        .border(if (on) 0.dp else 1.5.dp, p.line, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (on) Canvas(Modifier.size(12.dp)) {
@@ -721,7 +721,7 @@ fun WField(label: String, value: String, onValue: (String) -> Unit, modifier: Mo
             decorationBox = { inner ->
                 Box(
                     Modifier.fillMaxWidth().clip(shape).background(p.paper)
-                        .border(if (error) 2.dp else 1.dp, if (error) Color(0xFFFF4A2B) else p.outline, shape)
+                        .border(if (error) 2.dp else if (p.brick) 1.5.dp else 1.dp, if (error) Color(0xFFFF4A2B) else p.line, shape)
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                 ) { inner() }
             },
@@ -740,7 +740,7 @@ fun WButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, f
             .height(48.dp)
             .clip(shape)
             .background(if (filled) p.acid else Color.Transparent)
-            .border(if (filled) 0.dp else 1.5.dp, if (p.brick) p.ink else p.outline, shape)
+            .border(if (filled) 0.dp else 1.5.dp, p.line, shape)
             .clickable { view.tick(); onClick() }
             .padding(horizontal = 22.dp),
         contentAlignment = Alignment.Center,

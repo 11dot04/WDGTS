@@ -556,11 +556,7 @@ private fun PanchangScreen(onBack: () -> Unit) {
     var shukla16 by remember { mutableStateOf(Prefs.shukla16(c)) }
     fun refresh() { TithiWidget.refreshAll(c.applicationContext); Preview.bump() }
 
-    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Tithi, Kinds.TithiEditorial), title = "Panchang") }) {
-        WSpec(
-            SpecItem("%.2f".format(kotlin.math.abs(Prefs.lat(c))), "latitude", if (Prefs.lat(c) >= 0) "N" else "S"),
-            SpecItem("%.2f".format(kotlin.math.abs(Prefs.lon(c))), "longitude", if (Prefs.lon(c) >= 0) "E" else "W"),
-        )
+    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Tithi, Kinds.TithiEditorial), title = "Panchang", spec = listOf(SpecItem("%.2f".format(kotlin.math.abs(Prefs.lat(c))), "latitude", if (Prefs.lat(c) >= 0) "N" else "S"), SpecItem("%.2f".format(kotlin.math.abs(Prefs.lon(c))), "longitude", if (Prefs.lon(c) >= 0) "E" else "W"))) }) {
         WCaption("Tithi, paksha and month for the place below")
         LocationEditor()
         WBlock(
@@ -586,8 +582,7 @@ private fun StreaksScreen(onBack: () -> Unit) {
     val today = remember { LocalDate.now().toEpochDay() }
     var shapes by remember { mutableStateOf(Prefs.streakShapes(c)) }
 
-    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Streaks), height = 190.dp, title = "Streaks") }) {
-        WSpec(SpecItem(STREAKS.size.toString(), "tiles"))
+    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Streaks), height = 190.dp, title = "Streaks", spec = listOf(SpecItem(STREAKS.size.toString(), "tiles"))) }) {
         WCaption("${STREAKS.size} tiles · tap one to edit its rules")
         WBlock(
             "Tiles",
@@ -682,8 +677,7 @@ private fun CountdownScreen(onBack: () -> Unit) {
         }
     }
 
-    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.CountdownSwiss, Kinds.CountdownShape, Kinds.CountdownGiant), title = "Countdown") }) {
-        WSpec(SpecItem((Prefs.cdEnd(c) - java.time.LocalDate.now().toEpochDay()).coerceAtLeast(0).toString(), "left", "D"))
+    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.CountdownSwiss, Kinds.CountdownShape, Kinds.CountdownGiant), title = "Countdown", spec = listOf(SpecItem((Prefs.cdEnd(c) - java.time.LocalDate.now().toEpochDay()).coerceAtLeast(0).toString(), "days left", "D"))) }) {
         if (startDate != null && endDate != null) {
             val total = endDate.toEpochDay() - startDate.toEpochDay()
             val left = (endDate.toEpochDay() - LocalDate.now().toEpochDay()).coerceAtLeast(0)
@@ -718,8 +712,7 @@ private fun SportsScreen(onBack: () -> Unit) {
         refresh()
     }
 
-    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Team, Kinds.F1), title = "Sports") }) {
-        WSpec(SpecItem(Prefs.teamId(c).toString(), "team id"))
+    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Team, Kinds.F1), title = "Sports", spec = listOf(SpecItem(Prefs.teamId(c).toString(), "team id"))) }) {
         WCaption("Team match and F1")
         WPlate("Team (ESPN)", "359 is Arsenal. The home tag is the short code shown for home games.") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -754,8 +747,7 @@ private fun MusicScreen(onBack: () -> Unit, go: (Screen) -> Unit) {
     var style by remember { mutableIntStateOf(MusicPrefs.buttonStyle(c)) }
     fun refresh() { MusicWidgets.refreshAll(c.applicationContext); Preview.bump() }
 
-    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.MusicDepth, Kinds.MusicFrame, Kinds.MusicRound), title = "Music") }) {
-        WSpec(SpecItem("3", "widgets"))
+    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.MusicDepth, Kinds.MusicFrame, Kinds.MusicRound), title = "Music", spec = listOf(SpecItem("3", "widgets"))) }) {
         WCaption("Preview shows the idle card when nothing is playing")
         WBlock(
             "Depth",
@@ -812,8 +804,7 @@ private fun StudyScreen(onBack: () -> Unit) {
         }
     }
 
-    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Kanji, Kinds.KanjiGiant, Kinds.Examples), title = "Study") }) {
-        WSpec(SpecItem("N${Prefs.jlpt(c)}", "jlpt level"))
+    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Kanji, Kinds.KanjiGiant, Kinds.Examples), title = "Study", spec = listOf(SpecItem("N${Prefs.jlpt(c)}", "jlpt level"))) }) {
         WCaption("A kanji a day, and ten words that use it")
         WPlate("JLPT level", "Which level the daily kanji is drawn from. Tapping the level on the widget steps it down too.", count = 5) {
             WChips(listOf("N5", "N4", "N3", "N2", "N1"), 5 - level) { i ->

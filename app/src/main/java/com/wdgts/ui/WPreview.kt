@@ -49,6 +49,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -211,23 +213,35 @@ private fun MiniChip(text: String, selected: Boolean, onClick: () -> Unit) {
  * The pinned preview at the top of a settings screen. With several widgets on one screen (the two countdowns, the
  * three music widgets) a small switcher picks which one is shown.
  *
- * Given a [title], the screen title is set over it in the poster style, and the preview card overlaps the foot of the
- * title. As the list under it scrolls, the title folds away and only the preview stays pinned.
+ * Given a [title], the screen title is set over it in the poster style and rides over the card's top edge, never cut
+ * by it. As the list under it scrolls, the title folds away and only the preview stays pinned. Given [spec] readouts,
+ * a square widget shares its card with them (the widget on the left, the numbers on the right), so the card has no
+ * dead space; a wide widget (the HUD, F1) takes the whole card.
  */
 @Composable
-fun PreviewStage(kinds: List<WidgetKind>, modifier: Modifier = Modifier, height: Dp = 148.dp, title: String? = null) {
+fun PreviewStage(
+    kinds: List<WidgetKind>,
+    modifier: Modifier = Modifier,
+    height: Dp = 148.dp,
+    title: String? = null,
+    spec: List<SpecItem> = emptyList(),
+) {
     val p = LocalW.current
     var sel by remember(kinds.first().id) { mutableIntStateOf(0) }
     val kind = kinds[sel.coerceIn(0, kinds.lastIndex)]
     val collapse = LocalStageCollapse.current
     val density = LocalDensity.current.density
     val shape = RoundedCornerShape(26.dp)
+    val riseDp = 26
+    val inset = if (title != null) 22.dp else 0.dp
+    val beside = spec.isNotEmpty() && kind.ratio < 1.5f
 
     Column(modifier.fillMaxWidth()) {
         if (title != null) {
             Box(
                 Modifier
                     .fillMaxWidth()
+                    .zIndex(1f)
                     .layout { m, c ->
                         val pl = m.measure(c)
                         val h = (pl.height * (1f - collapse())).toInt()
@@ -242,16 +256,36 @@ fun PreviewStage(kinds: List<WidgetKind>, modifier: Modifier = Modifier, height:
                 .fillMaxWidth()
                 .layout { m, c ->
                     val pl = m.measure(c)
-                    // the card rides up over the last line of the title, and settles back as the title folds
-                    val up = if (title != null) (26f * density * (1f - collapse())).toInt() else 0
+                    // the card rides up under the foot of the title, and settles back as the title folds
+                    val up = if (title != null) (riseDp * density * (1f - collapse())).toInt() else 0
                     layout(pl.width, pl.height - up) { pl.placeRelative(0, -up) }
                 }
                 .background(p.paper, shape)
                 .wSurface(shape),
         ) {
-            Box(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
-                StageGrid(Modifier.fillMaxSize())
-                WidgetImage(kind, Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp))
+            Row(Modifier.fillMaxWidth().height(height + inset).padding(top = inset), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                    StageGrid(Modifier.fillMaxSize())
+                    WidgetImage(kind, Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp))
+                }
+                if (beside) {
+                    Column(
+                        Modifier.weight(1f).fillMaxHeight().padding(end = 20.dp, top = 12.dp, bottom = 12.dp),
+                        verticalArrangement = Arrangement.SpaceEvenly,
+                    ) {
+                        spec.forEach { item ->
+                            Column {
+                                Box(Modifier.fillMaxWidth().height(1.5.dp).background(p.ink))
+                                Spacer(Modifier.height(4.dp))
+                                Row(verticalAlignment = Alignment.Top) {
+                                    FitWidthText(item.value, 40, p.ink, Modifier.weight(1f, fill = false), spacing = -1.5f)
+                                    if (item.unit != null) Text(item.unit, style = wMono(11, p.ink, FontWeight.Bold, 0f), modifier = Modifier.padding(start = 3.dp, top = 5.dp))
+                                }
+                                Text(item.caption.uppercase(), style = wMono(9, p.soft, FontWeight.Medium, 1.2f))
+                            }
+                        }
+                    }
+                }
             }
             Row(
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, bottom = 10.dp),
