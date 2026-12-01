@@ -70,6 +70,14 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/tithi_widget_info" />
         </receiver>
 
+        <!-- TEST: a drawn, time-driven widget (Remote Compose). See BreatheTestWidget.kt. -->
+        <receiver android:name=".widgets.BreatheTestWidget" android:exported="true" android:label="@string/w_breathe">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/breathe_test_widget_info" />
+        </receiver>
+
         <receiver android:name=".widgets.StreaksWidget" android:exported="true" android:label="@string/w_streaks">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
