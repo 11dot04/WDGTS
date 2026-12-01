@@ -38,6 +38,13 @@ object HudComposer {
 
     private class Ranked(val cls: Int, val block: Block)
 
+    /** What the last [compose] weighed: each block's relevance class by id, the lines it had, and what it returned. */
+    class Snapshot(val slots: Int, val classes: Map<String, Int>, val content: HudContent, val at: Long)
+
+    /** For the app's ranking screen: read-only, written by every compose. */
+    @Volatile var last: Snapshot? = null
+        private set
+
     private val SUN_WORDS = Regex("SUNRISE|SUNSET")
     private val LIVE_IDS = setOf("charging", "alarm", "event", "football", "tool")
 
@@ -122,7 +129,11 @@ object HudComposer {
         val badge = headerBadge(c, now, zone, today, zdt.hour)
         val header = takeover ?: HudHeader.tokens(zdt, DateFormat.is24HourFormat(c), badge)
         val headerNoTime = if (takeover == null) HudHeader.tokens(zdt, DateFormat.is24HourFormat(c), badge, showTime = false) else null
-        return HudContent(header, blocks, headerExtra = chip, headerTap = headerTap, weather = weatherBlock, headerCompact = headerNoTime)
+        val content = HudContent(header, blocks, headerExtra = chip, headerTap = headerTap, weather = weatherBlock, headerCompact = headerNoTime)
+        val classes = LinkedHashMap<String, Int>()
+        for (r in ranked.sortedBy { it.cls }) classes.putIfAbsent(r.block.id, r.cls)
+        last = Snapshot(slots, classes, content, now)
+        return content
     }
 
     /**
