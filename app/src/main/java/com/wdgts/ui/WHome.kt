@@ -32,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.HourglassBottom
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LocalFireDepartment
@@ -158,10 +159,13 @@ fun WHome(go: (Screen, Offset) -> Unit) {
                 BrickPill("Add", "${Kinds.all.size}", Icons.Rounded.Add, loud = true) { go(Screen.Gallery, it) }
             }
 
-            WLabel("System", count = 2)
+            WLabel("System", count = 3)
             BrickRow {
                 BrickPill("Access", "$granted/2", Icons.Rounded.Key, hollow = true, hatched = granted < 2) { go(Screen.Connections, it) }
                 BrickPill("Look", if (p.brick) "BRICK" else "FLOW", Icons.Rounded.Palette) { go(Screen.Look, it) }
+            }
+            BrickRow(end = true) {
+                BrickPill("HUD ranking", "LIVE", Icons.Rounded.FormatListNumbered, hollow = true) { go(Screen.HudRank, it) }
             }
 
             Spacer(Modifier.height(10.dp))

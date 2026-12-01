@@ -52,6 +52,9 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -306,6 +309,9 @@ fun HoursScale(hourNow: Int, modifier: Modifier = Modifier) {
 // bar, predictive back shrinks and rounds the whole page. The back button is WDGTS's own: a mono pill (the HUD's
 // action-pill language) floating bottom-left where the thumb is.
 // ==========================================================
+/** 0 to 1 as a settings list scrolls: how far the title above a pinned preview has folded away. Read in layout only. */
+val LocalStageCollapse = staticCompositionLocalOf<() -> Float> { { 0f } }
+
 @Composable
 fun WSubFrame(onBack: () -> Unit, pinned: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     val p = LocalW.current
@@ -313,6 +319,9 @@ fun WSubFrame(onBack: () -> Unit, pinned: (@Composable () -> Unit)? = null, cont
     var gesture by remember { mutableFloatStateOf(0f) }
     var fromRight by remember { mutableStateOf(false) }
     val g by animateFloatAsState(gesture, spring(stiffness = Spring.StiffnessHigh), label = "predictiveBack")
+    val scroll = rememberScrollState()
+    val dens = LocalDensity.current.density
+    val collapse = remember(scroll, dens) { { (scroll.value / (110f * dens)).coerceIn(0f, 1f) } }
 
     PredictiveBackHandler { events ->
         try {
@@ -343,15 +352,18 @@ fun WSubFrame(onBack: () -> Unit, pinned: (@Composable () -> Unit)? = null, cont
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             // The preview stays put while everything under it scrolls, so a setting and its effect are on screen together.
-            if (pinned != null) Box(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 4.dp)) { pinned() }
+            if (pinned != null) Box(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 4.dp)) {
+                CompositionLocalProvider(LocalStageCollapse provides collapse) { pinned() }
+            }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
+                    Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Spacer(Modifier.height(if (pinned != null) 8.dp else 12.dp))
                     content()
-                    Spacer(Modifier.height(bottom + 110.dp))
+                    // room to keep scrolling while the title above the pinned preview folds away
+                    Spacer(Modifier.height(bottom + 110.dp + if (pinned != null) 160.dp else 0.dp))
                 }
                 Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(18.dp).background(Brush.verticalGradient(listOf(p.paper, Color.Transparent))))
             }
@@ -422,6 +434,31 @@ fun WTitle(text: String) {
         else {
             FitWidthText(t.take(at), 72, ink, Modifier.fillMaxWidth(), spacing = -2f)
             FitWidthText(t.drop(at), 72, ink, Modifier.fillMaxWidth().offset(y = (-6).dp), spacing = -2f)
+        }
+    }
+}
+
+/** One readout of a specimen row: a big numeral, an optional superscript unit, a tiny caption. */
+class SpecItem(val value: String, val caption: String, val unit: String? = null)
+
+/**
+ * The key numbers of a screen, set like a specimen sheet: a heavy rule, a huge numeral with its unit raised beside it,
+ * a tiny caption underneath. The numeral is fitted with the width axis, so every one stays the same size.
+ */
+@Composable
+fun WSpec(vararg items: SpecItem) {
+    val p = LocalW.current
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        items.forEach { item ->
+            Column(Modifier.weight(1f)) {
+                Box(Modifier.fillMaxWidth().height(2.dp).background(p.ink))
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.Top) {
+                    FitWidthText(item.value, 52, p.ink, Modifier.weight(1f, fill = false), spacing = -2f)
+                    if (item.unit != null) Text(item.unit, style = wMono(12, p.ink, FontWeight.Bold, 0f), modifier = Modifier.padding(start = 3.dp, top = 8.dp))
+                }
+                Text(item.caption.uppercase(), style = wMono(10, p.soft, FontWeight.Medium, 1.4f))
+            }
         }
     }
 }

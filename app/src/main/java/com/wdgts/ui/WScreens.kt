@@ -21,6 +21,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -49,6 +51,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.wdgts.core.Prefs
 import com.wdgts.f1.F1Widget
 import com.wdgts.hud.Aqi
+import com.wdgts.hud.HudComposer
 import com.wdgts.hud.HudFootball
 import com.wdgts.hud.HudHealth
 import com.wdgts.hud.HudMock
@@ -59,6 +62,7 @@ import com.wdgts.hud.HudNativePrefs
 import com.wdgts.hud.HudPrefs
 import com.wdgts.hud.HudSources
 import com.wdgts.hud.HudWidget
+import com.wdgts.hud.engine.HudPlan
 import com.wdgts.hud.engine.smartspacer.HudSmartspacerSource
 import com.wdgts.hud.engine.smartspacer.HudSmartspacerSource.Access
 import com.wdgts.music.MusicPrefs
@@ -84,7 +88,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Screen { Home, Hud, ChipApps, HudComplications, HudTest, HudRemote, Panchang, Streaks, Countdown, Sports, Music, Study, Wiki, Gallery, Connections, Look }
+enum class Screen { Home, Hud, ChipApps, HudComplications, HudTest, HudRemote, HudRank, Panchang, Streaks, Countdown, Sports, Music, Study, Wiki, Gallery, Connections, Look }
 
 /** First run shows the intro; after that, the home screen and the screens behind it. [ssTick] bumps when Smartspacer's permission dialog returns. */
 @Composable
@@ -123,6 +127,7 @@ private fun Navigator(ssTick: Int) {
             Screen.HudComplications -> HudComplicationsScreen({ screen = Screen.Hud }, { screen = it })
             Screen.HudTest -> HudTestScreen { screen = Screen.Hud }
             Screen.HudRemote -> HudRemoteScreen { screen = Screen.Hud }
+            Screen.HudRank -> HudRankScreen(home)
             Screen.Panchang -> PanchangScreen(home)
             Screen.Streaks -> StreaksScreen(home)
             Screen.Countdown -> CountdownScreen(home)
@@ -162,8 +167,7 @@ private fun HudScreen(onBack: () -> Unit, go: (Screen) -> Unit) {
     var chargeTime by remember { mutableStateOf(HudPrefs.chargeTime(c)) }
     var bounds by remember { mutableStateOf(HudPrefs.showBounds(c)) }
 
-    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Hud)) }) {
-        WTitle("HUD")
+    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Hud), title = "HUD") }) {
         WCaption("The date line, then up to three lines (a 4x1 shows two)")
 
         WLabel("Content")
@@ -183,6 +187,7 @@ private fun HudScreen(onBack: () -> Unit, go: (Screen) -> Unit) {
             "What it shows",
             listOf(
                 WItem("Complications", "Sunrise and sunset, birthdays, bedtime, steps, air quality, rain, events, football: when each one shows.", onClick = { go(Screen.HudComplications) }),
+                WItem("Live ranking", "Every block the HUD is weighing right now, and why each one made it or didn't.", onClick = { go(Screen.HudRank) }),
                 WItem("Try them with sample data", "See any complication on the HUD without waiting for it.", onClick = { go(Screen.HudTest) }),
                 WItem("Remote buttons", "The HUD remote widget: which buttons it shows and how big.", onClick = { go(Screen.HudRemote) }),
                 WItem("Apps that get a notification chip", "Messaging apps, counts and missed calls.", onClick = { go(Screen.ChipApps) }),
@@ -287,8 +292,7 @@ private fun HudComplicationsScreen(onBack: () -> Unit, go: (Screen) -> Unit) {
     val min = { m: Int -> "$m min" }
     val clock = { m: Int -> "%02d:%02d".format(m / 60, m % 60) }
 
-    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Hud)) }) {
-        WTitle("Complications")
+    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Hud), title = "Complications") }) {
         WCaption("Each one appears only while it is relevant, then leaves so the space goes to something else")
         WButton("Try them with sample data", { go(Screen.HudTest) }, filled = false)
 
@@ -378,8 +382,7 @@ private fun HudTestScreen(onBack: () -> Unit) {
         delay(1500); Preview.bump()
         delay(2500); Preview.bump()
     }
-    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Hud)) }) {
-        WTitle("Test")
+    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Hud), title = "Test") }) {
         WCaption("Sample data on the HUD for ten minutes, then it goes by itself")
         if (active != null) {
             WButton("Stop the sample", { HudMock.set(c, null); active = null; Preview.bump() })
@@ -424,8 +427,7 @@ private fun ChipAppsScreen(onBack: () -> Unit) {
     var chosen by remember { mutableStateOf(HudPrefs.chipApps(c) ?: HudSources.defaultChipApps()) }
     LaunchedEffect(Unit) { apps = withContext(Dispatchers.IO) { HudSources.candidateApps(c) } }
 
-    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Hud)) }) {
-        WTitle("Chips")
+    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Hud), title = "Chips") }) {
         WCaption("Which apps get a notification chip on the HUD")
         val list = apps
         if (list == null) {
@@ -443,6 +445,62 @@ private fun ChipAppsScreen(onBack: () -> Unit) {
                 },
             )
         }
+    }
+}
+
+// ==========================================================
+// HUD RANKING
+// What the HUD is weighing right now: every block, best first, with its relevance class, the line it landed on, or
+// that it was dropped. Read from the composer's last run, so it is exactly what the widget just drew.
+// ==========================================================
+@Composable
+private fun HudRankScreen(onBack: () -> Unit) {
+    val c = LocalContext.current
+    val p = LocalW.current
+    var snap by remember { mutableStateOf(HudComposer.last) }
+    LaunchedEffect(Unit) { while (true) { snap = HudComposer.last; delay(800) } }
+
+    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Hud), title = "Ranking") }) {
+        val s = snap
+        if (s == null) {
+            WCaption("The HUD has not drawn since the app started. Refresh it and this fills in.")
+        } else {
+            val placed = HudPlan.plan(s.content.blocks, s.slots).associateBy { it.block.id }
+            WSpec(
+                SpecItem(s.content.blocks.size.toString(), "considered"),
+                SpecItem(placed.size.toString(), "shown"),
+                SpecItem(s.slots.toString(), "body lines"),
+            )
+            WCaption("Class 0 is urgent, 1 contextual, 2 ambient, 3 low. A block takes the first free lines; striped ones found none.")
+            WLabel("Blocks", count = s.content.blocks.size)
+            val names = listOf("URGENT", "CONTEXT", "AMBIENT", "LOW")
+            s.content.blocks.forEach { b ->
+                val cls = s.classes[b.id] ?: 1
+                val pl = placed[b.id]
+                val words = b.segments.flatten().filterIsInstance<com.wdgts.hud.engine.Text>().joinToString(" ") { it.text }.ifBlank { b.id }
+                val shape = RoundedCornerShape(30.dp)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .wSurface(shape)
+                        .then(if (pl == null) Modifier.hatch(p.ink.copy(alpha = 0.2f)) else Modifier)
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Text(cls.toString(), style = wDisplay(34, p.ink, wdth = 118f, lineHeight = 34, spacing = -1f))
+                    Column(Modifier.weight(1f)) {
+                        Text(words.uppercase(), style = wMono(13, p.ink, FontWeight.Bold, 0.4f), maxLines = 2)
+                        Text("${b.id} · ${names.getOrElse(cls) { "RESTING" }}", style = wMono(10, p.soft, FontWeight.Medium, 1.2f), maxLines = 1)
+                    }
+                    Text(
+                        if (pl == null) "DROPPED" else "LINE ${pl.start + 1}" + if (pl.lines > 1) "–${pl.start + pl.lines}" else "",
+                        style = wMono(11, p.ink, FontWeight.Bold, 1f),
+                    )
+                }
+            }
+        }
+        WButton("Refresh the HUD", { HudWidget().refreshAll(c.applicationContext); Preview.bump() })
     }
 }
 
@@ -498,8 +556,11 @@ private fun PanchangScreen(onBack: () -> Unit) {
     var shukla16 by remember { mutableStateOf(Prefs.shukla16(c)) }
     fun refresh() { TithiWidget.refreshAll(c.applicationContext); Preview.bump() }
 
-    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Tithi)) }) {
-        WTitle("Panchang")
+    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Tithi, Kinds.TithiEditorial), title = "Panchang") }) {
+        WSpec(
+            SpecItem("%.2f".format(kotlin.math.abs(Prefs.lat(c))), "latitude", if (Prefs.lat(c) >= 0) "N" else "S"),
+            SpecItem("%.2f".format(kotlin.math.abs(Prefs.lon(c))), "longitude", if (Prefs.lon(c) >= 0) "E" else "W"),
+        )
         WCaption("Tithi, paksha and month for the place below")
         LocationEditor()
         WBlock(
@@ -525,8 +586,8 @@ private fun StreaksScreen(onBack: () -> Unit) {
     val today = remember { LocalDate.now().toEpochDay() }
     var shapes by remember { mutableStateOf(Prefs.streakShapes(c)) }
 
-    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Streaks), height = 190.dp) }) {
-        WTitle("Streaks")
+    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Streaks), height = 190.dp, title = "Streaks") }) {
+        WSpec(SpecItem(STREAKS.size.toString(), "tiles"))
         WCaption("${STREAKS.size} tiles · tap one to edit its rules")
         WBlock(
             "Tiles",
@@ -621,8 +682,8 @@ private fun CountdownScreen(onBack: () -> Unit) {
         }
     }
 
-    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.CountdownSwiss, Kinds.CountdownShape)) }) {
-        WTitle("Countdown")
+    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.CountdownSwiss, Kinds.CountdownShape, Kinds.CountdownGiant), title = "Countdown") }) {
+        WSpec(SpecItem((Prefs.cdEnd(c) - java.time.LocalDate.now().toEpochDay()).coerceAtLeast(0).toString(), "left", "D"))
         if (startDate != null && endDate != null) {
             val total = endDate.toEpochDay() - startDate.toEpochDay()
             val left = (endDate.toEpochDay() - LocalDate.now().toEpochDay()).coerceAtLeast(0)
@@ -657,8 +718,8 @@ private fun SportsScreen(onBack: () -> Unit) {
         refresh()
     }
 
-    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Team, Kinds.F1)) }) {
-        WTitle("Sports")
+    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Team, Kinds.F1), title = "Sports") }) {
+        WSpec(SpecItem(Prefs.teamId(c).toString(), "team id"))
         WCaption("Team match and F1")
         WPlate("Team (ESPN)", "359 is Arsenal. The home tag is the short code shown for home games.") {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -693,8 +754,8 @@ private fun MusicScreen(onBack: () -> Unit, go: (Screen) -> Unit) {
     var style by remember { mutableIntStateOf(MusicPrefs.buttonStyle(c)) }
     fun refresh() { MusicWidgets.refreshAll(c.applicationContext); Preview.bump() }
 
-    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.MusicDepth, Kinds.MusicFrame, Kinds.MusicRound)) }) {
-        WTitle("Music")
+    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.MusicDepth, Kinds.MusicFrame, Kinds.MusicRound), title = "Music") }) {
+        WSpec(SpecItem("3", "widgets"))
         WCaption("Preview shows the idle card when nothing is playing")
         WBlock(
             "Depth",
@@ -751,8 +812,8 @@ private fun StudyScreen(onBack: () -> Unit) {
         }
     }
 
-    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Kanji, Kinds.Examples)) }) {
-        WTitle("Study")
+    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Kanji, Kinds.KanjiGiant, Kinds.Examples), title = "Study") }) {
+        WSpec(SpecItem("N${Prefs.jlpt(c)}", "jlpt level"))
         WCaption("A kanji a day, and ten words that use it")
         WPlate("JLPT level", "Which level the daily kanji is drawn from. Tapping the level on the widget steps it down too.", count = 5) {
             WChips(listOf("N5", "N4", "N3", "N2", "N1"), 5 - level) { i ->
@@ -784,8 +845,7 @@ private fun WikiScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
 
-    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Wiki, Kinds.WikiBody)) }) {
-        WTitle("Wikipedia")
+    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Wiki, Kinds.WikiBody), title = "Wikipedia") }) {
         WCaption("An article a day, as a picture and as text")
         WBlock(
             "Article",

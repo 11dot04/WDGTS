@@ -47,6 +47,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -207,27 +210,60 @@ private fun MiniChip(text: String, selected: Boolean, onClick: () -> Unit) {
 /**
  * The pinned preview at the top of a settings screen. With several widgets on one screen (the two countdowns, the
  * three music widgets) a small switcher picks which one is shown.
+ *
+ * Given a [title], the screen title is set over it in the poster style, and the preview card overlaps the foot of the
+ * title. As the list under it scrolls, the title folds away and only the preview stays pinned.
  */
 @Composable
-fun PreviewStage(kinds: List<WidgetKind>, modifier: Modifier = Modifier, height: Dp = 148.dp) {
+fun PreviewStage(kinds: List<WidgetKind>, modifier: Modifier = Modifier, height: Dp = 148.dp, title: String? = null) {
     val p = LocalW.current
     var sel by remember(kinds.first().id) { mutableIntStateOf(0) }
     val kind = kinds[sel.coerceIn(0, kinds.lastIndex)]
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(p.surface)) {
-        Box(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
-            StageGrid(Modifier.fillMaxSize())
-            WidgetImage(kind, Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp))
+    val collapse = LocalStageCollapse.current
+    val density = LocalDensity.current.density
+    val shape = RoundedCornerShape(26.dp)
+
+    Column(modifier.fillMaxWidth()) {
+        if (title != null) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .layout { m, c ->
+                        val pl = m.measure(c)
+                        val h = (pl.height * (1f - collapse())).toInt()
+                        layout(pl.width, h) { pl.placeRelative(0, h - pl.height) }
+                    }
+                    .clipToBounds()
+                    .graphicsLayer { alpha = 1f - collapse() },
+            ) { WTitle(title) }
         }
-        Row(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .layout { m, c ->
+                    val pl = m.measure(c)
+                    // the card rides up over the last line of the title, and settles back as the title folds
+                    val up = if (title != null) (26f * density * (1f - collapse())).toInt() else 0
+                    layout(pl.width, pl.height - up) { pl.placeRelative(0, -up) }
+                }
+                .background(p.paper, shape)
+                .wSurface(shape),
         ) {
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                LiveDot()
-                Text("LIVE · ${kind.size}", style = wMono(10, p.soft, FontWeight.Bold, 1.4f))
+            Box(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.Center) {
+                StageGrid(Modifier.fillMaxSize())
+                WidgetImage(kind, Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp))
             }
-            if (kinds.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                kinds.forEachIndexed { i, k -> MiniChip(k.short, i == sel) { sel = i } }
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    LiveDot()
+                    Text("LIVE · ${kind.size}", style = wMono(10, p.soft, FontWeight.Bold, 1.4f))
+                }
+                if (kinds.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    kinds.forEachIndexed { i, k -> MiniChip(k.short, i == sel) { sel = i } }
+                }
             }
         }
     }
@@ -247,7 +283,7 @@ fun pinWidget(c: Context, kind: WidgetKind) {
 @Composable
 fun WidgetCard(kind: WidgetKind, onAdd: () -> Unit) {
     val p = LocalW.current
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(p.surface)) {
+    Column(Modifier.fillMaxWidth().wSurface(RoundedCornerShape(26.dp))) {
         Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
             StageGrid(Modifier.fillMaxSize())
             WidgetImage(kind, Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp))
