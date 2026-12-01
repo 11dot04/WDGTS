@@ -62,7 +62,7 @@ class BreatheTestWidget : AppWidgetProvider() {
             captureSingleRemoteDocument(
                 context = context,
                 // the profile that says "this document is for a home-screen widget"
-                profile = RcPlatformProfiles.WIDGETS_V6.toRemoteProfile(),
+                profile = RcPlatformProfiles.WIDGETS_V6,
             ) { BreatheContent() }
         }
         return RemoteViews(RemoteViews.DrawInstructions.Builder(listOf(doc.bytes)).build())
