@@ -52,6 +52,8 @@ import com.wdgts.core.Prefs
 import com.wdgts.f1.F1Widget
 import com.wdgts.hud.Aqi
 import com.wdgts.hud.HudComposer
+import com.wdgts.widgets.BREATHE_PATTERNS
+import com.wdgts.widgets.BreatheWidget
 import com.wdgts.hud.HudFootball
 import com.wdgts.hud.HudHealth
 import com.wdgts.hud.HudMock
@@ -88,7 +90,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Screen { Home, Hud, ChipApps, HudComplications, HudTest, HudRemote, HudRank, Panchang, Streaks, Countdown, Sports, Music, Study, Wiki, Gallery, Connections, Look }
+enum class Screen { Home, Hud, ChipApps, HudComplications, HudTest, HudRemote, HudRank, Breathe, Panchang, Streaks, Countdown, Sports, Music, Study, Wiki, Gallery, Connections, Look }
 
 /** First run shows the intro; after that, the home screen and the screens behind it. [ssTick] bumps when Smartspacer's permission dialog returns. */
 @Composable
@@ -128,6 +130,7 @@ private fun Navigator(ssTick: Int) {
             Screen.HudTest -> HudTestScreen { screen = Screen.Hud }
             Screen.HudRemote -> HudRemoteScreen { screen = Screen.Hud }
             Screen.HudRank -> HudRankScreen(home)
+            Screen.Breathe -> BreatheScreen(home)
             Screen.Panchang -> PanchangScreen(home)
             Screen.Streaks -> StreaksScreen(home)
             Screen.Countdown -> CountdownScreen(home)
@@ -501,6 +504,41 @@ private fun HudRankScreen(onBack: () -> Unit) {
             }
         }
         WButton("Refresh the HUD", { HudWidget().refreshAll(c.applicationContext); Preview.bump() })
+    }
+}
+
+// ==========================================================
+// BREATHE
+// A guided-breathing circle that runs by itself on the home screen. The only setting is the pace; changing it rebuilds
+// the drawn widget with that pattern's numbers.
+// ==========================================================
+@Composable
+private fun BreatheScreen(onBack: () -> Unit) {
+    val c = LocalContext.current
+    var sel by remember { mutableIntStateOf(Prefs.breathePattern(c).coerceIn(0, BREATHE_PATTERNS.lastIndex)) }
+    val p = BREATHE_PATTERNS[sel]
+
+    WSubFrame(
+        onBack,
+        pinned = {
+            PreviewStage(
+                listOf(Kinds.Breathe), title = "Breathe",
+                spec = listOf(SpecItem(p.total.toString(), "seconds a cycle", "S"), SpecItem("%.1f".format(p.perMinute), "breaths a minute")),
+            )
+        },
+    ) {
+        WCaption("On the home screen the circle breathes by itself. Glance at it any time and breathe with it. The picture above is one still frame.")
+        WLabel("Pace", count = BREATHE_PATTERNS.size)
+        WPlate("Pattern · ${p.spoken}", p.blurb, count = BREATHE_PATTERNS.size) {
+            WChips(BREATHE_PATTERNS.map { it.name }, sel) {
+                sel = it
+                Prefs.setBreathePattern(c, it)
+                BreatheWidget.refreshAll(c)
+                Preview.bump()
+            }
+        }
+        WCaption("Needs Android 15 or newer, and a launcher that plays drawn widgets.")
+        WButton("Add to home screen", { pinWidget(c, Kinds.Breathe) })
     }
 }
 

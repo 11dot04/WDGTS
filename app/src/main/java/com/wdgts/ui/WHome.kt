@@ -32,6 +32,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.HourglassBottom
@@ -142,7 +143,7 @@ fun WHome(go: (Screen, Offset) -> Unit) {
             }
 
             // ---- the wall
-            WLabel("Widgets", count = 8)
+            WLabel("Widgets", count = 9)
             BrickRow {
                 BrickPill("Panchang", icon = Icons.Rounded.NightsStay) { go(Screen.Panchang, it) }
                 BrickPill("Streaks", "${STREAKS.size}", Icons.Rounded.LocalFireDepartment, hollow = true) { go(Screen.Streaks, it) }
@@ -157,6 +158,9 @@ fun WHome(go: (Screen, Offset) -> Unit) {
             }
             BrickRow(end = true) {
                 BrickPill("Wikipedia", icon = Icons.Rounded.MenuBook, hollow = true) { go(Screen.Wiki, it) }
+                BrickPill("Breathe", icon = Icons.Rounded.Air) { go(Screen.Breathe, it) }
+            }
+            BrickRow {
                 BrickPill("Add", "${Kinds.all.size}", Icons.Rounded.Add, loud = true) { go(Screen.Gallery, it) }
             }
 

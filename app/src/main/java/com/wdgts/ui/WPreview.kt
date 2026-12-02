@@ -71,6 +71,7 @@ import com.wdgts.widgets.CountdownShapeWidget
 import com.wdgts.widgets.ExamplesWidget
 import com.wdgts.widgets.KanjiWidget
 import com.wdgts.widgets.StreaksWidget
+import com.wdgts.widgets.BreatheWidget
 import com.wdgts.widgets.TithiWidget
 import com.wdgts.wiki.WikiBodyWidget
 import com.wdgts.wiki.WikiWidget
@@ -128,7 +129,9 @@ object Kinds {
     val WikiBody = WidgetKind("wiki_body", "Wikipedia text", "TEXT", "2×2", WikiBodyWidget::class.java, 156, 156) { c, w, h -> WikiBodyWidget().preview(c, w, h) }
 
     /** Gallery order. */
-    val all = listOf(Hud, Tithi, TithiEditorial, Streaks, CountdownSwiss, CountdownShape, CountdownGiant, MusicDepth, MusicFrame, MusicRound, Team, F1, Kanji, KanjiGiant, Examples, Wiki, WikiBody)
+    val Breathe = WidgetKind("breathe", "Breathe", "BREATHE", "2×2", BreatheWidget::class.java, 156, 156) { c, w, h -> BreatheWidget.preview(c, w, h) }
+
+    val all = listOf(Hud, Breathe, Tithi, TithiEditorial, Streaks, CountdownSwiss, CountdownShape, CountdownGiant, MusicDepth, MusicFrame, MusicRound, Team, F1, Kanji, KanjiGiant, Examples, Wiki, WikiBody)
 }
 
 /** The widget's picture, scaled to fit the space it is given (keeps the widget's own proportions). */
