@@ -1,8 +1,8 @@
 <resources>
     <string name="w_tithi">Panchang</string>
     <string name="w_streaks">Streaks</string>
-    <string name="w_breathe">Breathe (test)</string>
-    <string name="d_breathe">A circle that breathes in, holds, breathes out and holds, four seconds each. Test of drawn widgets.</string>
+    <string name="w_breathe">Breathe</string>
+    <string name="d_breathe">A circle that breathes with you: in, hold, out, with the word and a count. Pick the pace in the app.</string>
     <string name="w_kanji">Kanji</string>
     <string name="w_examples">Kanji examples</string>
     <string name="w_countdown_brutal">Countdown · Swiss</string>
