@@ -16,30 +16,18 @@ import androidx.compose.remote.creation.compose.capture.captureSingleRemoteDocum
 import androidx.compose.remote.creation.compose.layout.RemoteAlignment
 import androidx.compose.remote.creation.compose.layout.RemoteBox
 import androidx.compose.remote.creation.compose.layout.RemoteCanvas
-import androidx.compose.remote.creation.compose.layout.RemoteColumn
 import androidx.compose.remote.creation.compose.layout.RemoteComposable
-import androidx.compose.remote.creation.compose.layout.RemoteText
+import androidx.compose.remote.creation.compose.layout.RemoteOffset
 import androidx.compose.remote.creation.compose.modifier.RemoteModifier
-import androidx.compose.remote.creation.compose.modifier.background
-import androidx.compose.remote.creation.compose.modifier.clip
-import androidx.compose.remote.creation.compose.modifier.fillMaxHeight
 import androidx.compose.remote.creation.compose.modifier.fillMaxSize
-import androidx.compose.remote.creation.compose.modifier.fillMaxWidth
-import androidx.compose.remote.creation.compose.modifier.padding
 import androidx.compose.remote.creation.compose.state.RemoteFloat
 import androidx.compose.remote.creation.compose.state.RemotePaint
 import androidx.compose.remote.creation.compose.state.RemotePaintingStyle
 import androidx.compose.remote.creation.compose.state.RemoteString
 import androidx.compose.remote.creation.compose.state.RemoteTimeVariables
 import androidx.compose.remote.creation.compose.state.rc
-import androidx.compose.remote.creation.compose.state.rdp
 import androidx.compose.remote.creation.compose.state.rf
 import androidx.compose.remote.creation.compose.state.rs
-import androidx.compose.remote.creation.compose.state.rsp
-import androidx.compose.remote.creation.compose.text.RemoteFontFamily
-import androidx.compose.remote.creation.compose.text.RemoteFontWeight
-import androidx.compose.remote.creation.compose.text.RemoteTextAlign
-import androidx.compose.remote.creation.compose.shapes.RemoteRoundedCornerShape
 import androidx.compose.remote.creation.profile.RcPlatformProfiles
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -119,7 +107,7 @@ class BreatheWidget : AppWidgetProvider() {
                     context = c,
                     // the profile that says "this document is for a home-screen widget"
                     profile = RcPlatformProfiles.WIDGETS_V6,
-                ) { BreatheContent(p) }
+                ) { BreatheContent(p, 13f * c.resources.displayMetrics.density) }
             }
             return RemoteViews(RemoteViews.DrawInstructions.Builder(listOf(doc.bytes)).build())
         }
@@ -161,9 +149,21 @@ private fun clamp01(x: RemoteFloat): RemoteFloat =
 /** Smoothstep: 0 to 1 with a soft start and a soft end, so the breath eases instead of ramping. */
 private fun ease(x: RemoteFloat): RemoteFloat = x * x * (3f.rf - 2f.rf * x)
 
+/**
+ * How much of the drawing the widget includes. The Android 16 launcher shows a red warning triangle for a document it
+ * can't play, and it doesn't say which part. If you see one, lower this by one and rebuild; the stage that works is
+ * the one the launcher can play.
+ *
+ *   1  the card and the breathing circle (what the first test did, plus a rounded card)
+ *   2  + the word (INHALE / HOLD / EXHALE), picked by the clock
+ *   3  + the whole seconds left in the phase (4, 3, 2, 1)
+ */
+private const val STAGE = 3
+
 @Composable
 @RemoteComposable
-private fun BreatheContent(p: BreathePattern) {
+@SuppressLint("RestrictedApiAndroidX")
+private fun BreatheContent(p: BreathePattern, textPx: Float) {
     val ink = Color(0xFFF2F2EE)
 
     // Where we are in the cycle, in seconds, and the four boundaries between the phases.
@@ -173,60 +173,65 @@ private fun BreatheContent(p: BreathePattern) {
     val b3 = (p.inhale + p.holdIn + p.exhale).toFloat().rf
     val end = p.total.toFloat().rf
 
-    // 0 empty, 1 full. In-breath eases up from 0 to b1; out-breath eases down from b2 to b3. A phase of length zero is
-    // never divided by: a pattern with no hold has b2 equal to b1, and the out-breath then starts as the in-breath ends.
+    // 0 empty, 1 full. In-breath eases up from 0 to b1; out-breath eases down from b2 to b3. A pattern with no hold has
+    // b2 equal to b1, so the out-breath starts as the in-breath ends; no phase of length zero is ever divided by.
     val breathedIn = ease(clamp01(t / b1))
     val breathedOut = ease(clamp01((t - b2) / p.exhale.toFloat().rf))
     val level = breathedIn - breathedOut
 
-    // The word, and the whole seconds left in this phase (4, 3, 2, 1).
+    // The word, and the whole seconds left in this phase.
     val word: RemoteString =
         t.isLessThan(b1).select("INHALE".rs, t.isLessThan(b2).select("HOLD".rs, t.isLessThan(b3).select("EXHALE".rs, "HOLD".rs)))
     val phaseEnd = t.isLessThan(b1).select(b1, t.isLessThan(b2).select(b2, t.isLessThan(b3).select(b3, end)))
     val left = (phaseEnd - t + 0.9999f.rf).toRemoteInt().toRemoteString()
+    val label: RemoteString = if (STAGE >= 3) word + " · ".rs + left else word
 
-    RemoteBox(
-        modifier = RemoteModifier.fillMaxSize().clip(RemoteRoundedCornerShape(28.rdp)).background(Color(0xFF111111).rc),
-        contentAlignment = RemoteAlignment.Center,
-    ) {
-        RemoteColumn(
-            modifier = RemoteModifier.fillMaxSize().padding(10.rdp),
-            horizontalAlignment = RemoteAlignment.CenterHorizontally,
-        ) {
-            RemoteBox(modifier = RemoteModifier.fillMaxWidth().fillMaxHeight(0.76f)) {
-                RemoteCanvas(modifier = RemoteModifier.fillMaxSize()) {
-                    val maxR = size.minDimension * 0.46f.rf
-                    val minR = size.minDimension * 0.18f.rf
-                    val radius = minR + (maxR - minR) * level
-
-                    // the full-breath outline, so you can see where the circle is heading
-                    drawCircle(
-                        paint = RemotePaint {
-                            color = ink.copy(alpha = 0.45f).rc
-                            style = RemotePaintingStyle.Stroke
-                            strokeWidth = 3f.rf
-                        },
-                        radius = maxR,
-                    )
-                    // the breath itself
-                    drawCircle(
-                        paint = RemotePaint {
-                            color = ink.rc
-                            style = RemotePaintingStyle.Fill
-                        },
-                        radius = radius,
-                    )
-                }
-            }
-            RemoteText(
-                text = word + " · ".rs + left,
-                modifier = RemoteModifier.fillMaxWidth(),
-                color = ink.rc,
-                fontSize = 13.rsp,
-                fontWeight = RemoteFontWeight.Bold,
-                fontFamily = RemoteFontFamily.Monospace,
-                textAlign = RemoteTextAlign.Center,
+    // Everything is drawn on one canvas, as in the first test: no text component, no layout beyond the box.
+    RemoteBox(modifier = RemoteModifier.fillMaxSize(), contentAlignment = RemoteAlignment.Center) {
+        RemoteCanvas(modifier = RemoteModifier.fillMaxSize()) {
+            val corner = size.minDimension * 0.16f.rf
+            drawRoundRect(
+                paint = RemotePaint {
+                    color = Color(0xFF111111).rc
+                    style = RemotePaintingStyle.Fill
+                },
+                cornerRadius = RemoteOffset(corner, corner),
             )
+
+            val maxR = size.minDimension * 0.36f.rf
+            val minR = size.minDimension * 0.14f.rf
+            val radius = minR + (maxR - minR) * level
+
+            // the full-breath outline, so you can see where the circle is heading
+            drawCircle(
+                paint = RemotePaint {
+                    color = ink.copy(alpha = 0.45f).rc
+                    style = RemotePaintingStyle.Stroke
+                    strokeWidth = 3f.rf
+                },
+                radius = maxR,
+            )
+            // the breath itself
+            drawCircle(
+                paint = RemotePaint {
+                    color = ink.rc
+                    style = RemotePaintingStyle.Fill
+                },
+                radius = radius,
+            )
+
+            if (STAGE >= 2) {
+                drawAnchoredText(
+                    text = label,
+                    anchorX = size.width * 0.5f.rf,
+                    anchorY = size.height * 0.92f.rf,
+                    paint = RemotePaint {
+                        color = ink.rc
+                        style = RemotePaintingStyle.Fill
+                        textSize = textPx.rf
+                    },
+                )
+            }
         }
     }
 }
