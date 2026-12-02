@@ -51,6 +51,10 @@ object Prefs {
         sp(c).edit().putInt("${id}_n", cur.count + 1).putLong("${id}_last", today).apply()
     }
 
+    // --- breathe ---
+    fun breathePattern(c: Context) = sp(c).getInt("breathe_pattern", 0)
+    fun setBreathePattern(c: Context, i: Int) = sp(c).edit().putInt("breathe_pattern", i).apply()
+
     // --- kanji ---
     fun jlpt(c: Context) = sp(c).getInt("jlpt", 5)
     fun setJlpt(c: Context, n: Int) = sp(c).edit().putInt("jlpt", n).apply()
