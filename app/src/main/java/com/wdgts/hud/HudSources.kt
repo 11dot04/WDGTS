@@ -241,7 +241,9 @@ object HudSources {
             else listOf(orn, name)
         val compact = listOf(lead, Text(title, t), orn, name, control)
         val folds = if (oneLine.isEmpty()) emptyList() else listOf(oneLine + control, oneLine)
-        return Block("music", listOf(head + control, second), compact = compact, folds = folds)
+        // without the artist, so a two-line song does not need the fifth line (the setting can turn that off)
+        val slim = if (HudPrefs.dropArtistFirst(c)) head + control else null
+        return Block("music", listOf(head + control, second), compact = compact, folds = folds, slim = slim)
     }
 
     /** Where the subject of the cover is (0..1), from ML Kit's cut-out: the centre of its opaque pixels. 0.5 / 0.5 until the cut-out is ready. */

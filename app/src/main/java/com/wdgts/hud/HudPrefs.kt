@@ -39,6 +39,10 @@ object HudPrefs {
     fun musicLayout(c: Context) = sp(c).getInt("music_layout", 0)
     fun setMusicLayout(c: Context, v: Int) = sp(c).edit().putInt("music_layout", v).apply()
 
+    /** Drop the artist (keep the title) rather than let a two-line song push the HUD onto a fifth line. On by default. */
+    fun dropArtistFirst(c: Context) = sp(c).getBoolean("drop_artist", true)
+    fun setDropArtistFirst(c: Context, on: Boolean) = sp(c).edit().putBoolean("drop_artist", on).apply()
+
     const val CONTROL_ARROW = 0
     const val CONTROL_PAUSE = 1
     const val CONTROL_CASSETTE = 2
