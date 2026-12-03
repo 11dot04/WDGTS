@@ -3,8 +3,10 @@ package com.wdgts.widgets
 import android.annotation.SuppressLint
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Paint
 import android.graphics.RectF
@@ -12,7 +14,8 @@ import android.graphics.Typeface
 import android.os.Build
 import android.widget.RemoteViews
 import androidx.annotation.RequiresApi
-import androidx.compose.remote.creation.compose.action.valueChangeAction
+import androidx.compose.remote.creation.compose.action.PendingIntentAction
+import androidx.compose.remote.creation.compose.action.rememberPendingIntentAction
 import androidx.compose.remote.creation.compose.capture.captureSingleRemoteDocument
 import androidx.compose.remote.creation.compose.layout.RemoteAlignment
 import androidx.compose.remote.creation.compose.layout.RemoteBox
@@ -23,7 +26,6 @@ import androidx.compose.remote.creation.compose.layout.RemoteSize
 import androidx.compose.remote.creation.compose.modifier.RemoteModifier
 import androidx.compose.remote.creation.compose.modifier.clickable
 import androidx.compose.remote.creation.compose.modifier.fillMaxSize
-import androidx.compose.remote.creation.compose.state.MutableRemoteFloat
 import androidx.compose.remote.creation.compose.state.RemoteFloat
 import androidx.compose.remote.creation.compose.state.RemotePaint
 import androidx.compose.remote.creation.compose.state.RemotePaintingStyle
@@ -34,11 +36,12 @@ import androidx.compose.remote.creation.compose.state.rf
 import androidx.compose.remote.creation.compose.state.rs
 import androidx.compose.remote.creation.profile.RcPlatformProfiles
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import com.wdgts.R
 import com.wdgts.core.Prefs
 import com.wdgts.core.Render
+import java.util.Calendar
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -48,7 +51,11 @@ import kotlinx.coroutines.runBlocking
  * that divides it makes that wrap land on the start of a breath instead of cutting one in half.
  */
 /** The three drawings, after Nothing's Breathing break widgets: Calm (rays), Focus (meridians), Relax (circle and lenses). */
-enum class BreatheArt(val label: String) { CALM("CALM"), FOCUS("FOCUS"), RELAX("RELAX") }
+enum class BreatheArt(val label: String, val accent: Color) {
+    CALM("CALM", Color(0xFFB9B7FF)),      // lavender
+    FOCUS("FOCUS", Color(0xFFFFC29A)),    // warm peach
+    RELAX("RELAX", Color(0xFF8FE3B8)),    // soft green
+}
 
 class BreathePattern(
     val name: String,
@@ -95,10 +102,36 @@ class BreatheWidget : AppWidgetProvider() {
         for (id in appWidgetIds) appWidgetManager.updateAppWidget(id, views)
     }
 
+    /**
+     * A launcher plays a drawn widget but only dispatches PendingIntent clicks from it, so a tap comes here as a broadcast:
+     * the start time is stored, the document is rebuilt with that moment baked in, and an alarm rebuilds it once more at the
+     * end of the session so it goes back to rest (and cannot replay tomorrow at the same minute).
+     */
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.action) {
+            ACTION_TAP -> {
+                val now = System.currentTimeMillis()
+                Prefs.setBreatheStart(context, now)
+                refreshAll(context)
+                Sched.arm(context, BreatheWidget::class.java, ACTION_END, now + sessionMs(context) + 1500L, 71)
+            }
+            ACTION_END -> {
+                if (System.currentTimeMillis() >= Prefs.breatheStart(context) + sessionMs(context)) Prefs.setBreatheStart(context, 0L)
+                refreshAll(context)
+            }
+            else -> super.onReceive(context, intent)
+        }
+    }
+
     companion object {
+        const val ACTION_TAP = "com.wdgts.BREATHE_TAP"
+        const val ACTION_END = "com.wdgts.BREATHE_END"
+
         fun pattern(c: Context): BreathePattern = BREATHE_PATTERNS[Prefs.breathePattern(c).coerceIn(0, BREATHE_PATTERNS.lastIndex)]
 
-        /** Rebuild every placed Breathe widget, after the pattern changed. */
+        private fun sessionMs(c: Context): Long = pattern(c).let { it.cycles * it.total * 1000L }
+
+        /** Rebuild every placed Breathe widget, after the pattern changed or a session started or ended. */
         fun refreshAll(c: Context) {
             val m = AppWidgetManager.getInstance(c)
             val ids = m.getAppWidgetIds(ComponentName(c, BreatheWidget::class.java))
@@ -107,23 +140,37 @@ class BreatheWidget : AppWidgetProvider() {
             for (id in ids) m.updateAppWidget(id, views)
         }
 
+        /** Seconds since local midnight at [ms], as the document's own clock reads it. */
+        private fun daySeconds(ms: Long): Float {
+            val cal = Calendar.getInstance().apply { timeInMillis = ms }
+            return cal.get(Calendar.HOUR_OF_DAY) * 3600f + cal.get(Calendar.MINUTE) * 60f + cal.get(Calendar.SECOND) + cal.get(Calendar.MILLISECOND) / 1000f
+        }
+
         private fun build(c: Context): RemoteViews {
             // The platform only knows how to play a drawn document from Android 15 (API 35) on.
             if (Build.VERSION.SDK_INT < 35) return RemoteViews(c.packageName, R.layout.widget_breathe_loading)
-            return drawn(c, pattern(c))
+            val p = pattern(c)
+            val started = Prefs.breatheStart(c)
+            val live = started > 0L && System.currentTimeMillis() < started + sessionMs(c) + 1000L
+            // a quarter second of lead: the push takes a moment to reach the launcher
+            val start = if (live) daySeconds(started + 250L) else IDLE
+            return drawn(c, p, start)
         }
 
         @RequiresApi(35)
         @SuppressLint("RestrictedApiAndroidX")
-        private fun drawn(c: Context, p: BreathePattern): RemoteViews {
+        private fun drawn(c: Context, p: BreathePattern, startDaySec: Float): RemoteViews {
             val doc = runBlocking {
                 captureSingleRemoteDocument(
                     context = c,
                     // the profile that says "this document is for a home-screen widget"
                     profile = RcPlatformProfiles.WIDGETS_V6,
-                ) { BreatheContent(p, 11f * c.resources.displayMetrics.density, 1.6f * c.resources.displayMetrics.density) }
+                ) { BreatheContent(p, 10f * c.resources.displayMetrics.density, 1.1f * c.resources.displayMetrics.density, startDaySec) }
             }
-            return RemoteViews(RemoteViews.DrawInstructions.Builder(listOf(doc.bytes)).build())
+            val rv = RemoteViews(RemoteViews.DrawInstructions.Builder(listOf(doc.bytes)).build())
+            // the tap action is an id action: register its PendingIntent under that id, as the launcher expects
+            doc.pendingIntents.forEach { index, pi -> rv.setOnClickPendingIntent(PendingIntentAction.FIRST_ACTION_ID + index, pi) }
+            return rv
         }
 
         /**
@@ -137,12 +184,12 @@ class BreatheWidget : AppWidgetProvider() {
 
             val m = minOf(w, h).toFloat()
             val cx = w / 2f
-            val cy = h * 0.54f
-            val maxR = m * 0.34f
+            val cy = h * 0.5f
+            val maxR = m * 0.36f
             val level = 0.5f                                   // the resting pose
             val r = maxR * (0.42f + 0.58f * level)
-            val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = m * 0.011f; color = ink }
-            val faint = Paint(line).apply { alpha = 90 }
+            val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = m * 0.008f; color = ink }
+            val faint = Paint(line).apply { color = p.art.accent.toArgb() }
             when (p.art) {
                 BreatheArt.CALM -> for (i in 0 until 8) {
                     val a = Math.PI / 4 * i
@@ -153,7 +200,7 @@ class BreatheWidget : AppWidgetProvider() {
                 }
                 BreatheArt.FOCUS -> {
                     val open = 0.30f + 0.70f * level
-                    for (f in floatArrayOf(0.2f, 0.4f, 0.6f, 0.8f, 1f)) {
+                    for (f in floatArrayOf(0.14f, 0.28f, 0.42f, 0.57f, 0.71f, 0.85f, 1f)) {
                         val ww = r * f * open
                         drawOval(RectF(cx - ww, cy - r, cx + ww, cy + r), line)
                     }
@@ -171,10 +218,12 @@ class BreatheWidget : AppWidgetProvider() {
                 color = ink; typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
                 textSize = m * 0.07f; letterSpacing = 0.06f
             }
-            val pad = m * 0.09f
+            val pad = m * 0.11f
             text.textAlign = Paint.Align.LEFT
+            text.color = p.art.accent.toArgb()
             drawText(p.art.label, pad, pad + text.textSize, text)
             text.textAlign = Paint.Align.CENTER
+            text.color = ink; text.alpha = 180
             drawText("TAP TO BREATHE", cx, h - pad, text)
         }
     }
@@ -187,6 +236,9 @@ private fun clamp01(x: RemoteFloat): RemoteFloat =
 /** Smoothstep: 0 to 1 with a soft start and a soft end, so the breath eases instead of ramping. */
 private fun ease(x: RemoteFloat): RemoteFloat = x * x * (3f.rf - 2f.rf * x)
 
+/** A start time that is never inside a session: the document is at rest. */
+private const val IDLE = -100_000f
+
 /** How full the drawing sits when nobody is breathing with it. */
 private const val REST_LEVEL = 0.5f
 
@@ -196,12 +248,22 @@ private val RAYS = (0 until 8).map { i -> Math.cos(Math.PI / 4 * i).toFloat() to
 @Composable
 @RemoteComposable
 @SuppressLint("RestrictedApiAndroidX")
-private fun BreatheContent(p: BreathePattern, textPx: Float, linePx: Float) {
+private fun BreatheContent(p: BreathePattern, textPx: Float, linePx: Float, startDaySec: Float) {
     val ink = Color(0xFFF2F2EE)
+    val accent = p.art.accent
 
-    // The document's own clock, stored at the moment of the tap. Far in the past = no session yet.
-    val start = remember { MutableRemoteFloat(-1000f) }
-    val since = RemoteTimeVariables.animationTime - start
+    // The tap is a PendingIntent: the launcher sends it, the app rebuilds this document with the start time baked in.
+    val tap = rememberPendingIntentAction {
+        PendingIntent.getBroadcast(
+            it, 0, Intent(it, BreatheWidget::class.java).setAction(BreatheWidget.ACTION_TAP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+    }
+
+    // Seconds since midnight on the document's own clock, minus the baked start. At rest the start is far away.
+    val daySec = RemoteTimeVariables.hourOfDay.toRemoteFloat() * 3600f.rf + RemoteTimeVariables.continuousSeconds
+    val raw = daySec - startDaySec.rf
+    val since = raw.isLessThan(0f.rf).select(raw + 86400f.rf, raw)
     val sessionEnd = (p.cycles * p.total).toFloat().rf
     // 1 while a session runs, 0 otherwise
     val run: RemoteFloat = since.isLessThan(0f.rf).select(0f.rf, since.isGreaterThan(sessionEnd).select(0f.rf, 1f.rf))
@@ -226,7 +288,7 @@ private fun BreatheContent(p: BreathePattern, textPx: Float, linePx: Float) {
     val left = (phaseEnd - t + 0.9999f.rf).toRemoteInt().toRemoteString()
 
     RemoteBox(
-        modifier = RemoteModifier.fillMaxSize().clickable(valueChangeAction(start, RemoteTimeVariables.animationTime)),
+        modifier = RemoteModifier.fillMaxSize().clickable(tap),
         contentAlignment = RemoteAlignment.Center,
     ) {
         RemoteCanvas(modifier = RemoteModifier.fillMaxSize()) {
@@ -245,14 +307,14 @@ private fun BreatheContent(p: BreathePattern, textPx: Float, linePx: Float) {
                 strokeWidth = linePx.rf
             }
             val faint = RemotePaint {
-                color = ink.copy(alpha = 0.35f).rc
+                color = accent.rc
                 style = RemotePaintingStyle.Stroke
                 strokeWidth = linePx.rf
             }
             val cx = size.width * 0.5f.rf
-            val cy = size.height * 0.54f.rf
+            val cy = size.height * 0.5f.rf
             val m = size.minDimension
-            val maxR = m * 0.34f.rf
+            val maxR = m * 0.36f.rf
             val r = maxR * (0.42f.rf + 0.58f.rf * level)           // the drawing's radius, from small (empty) to full
 
             when (p.art) {
@@ -271,7 +333,7 @@ private fun BreatheContent(p: BreathePattern, textPx: Float, linePx: Float) {
                 BreatheArt.FOCUS -> {
                     // meridian lenses that open as the breath fills
                     val open = 0.30f.rf + 0.70f.rf * level
-                    for (f in floatArrayOf(0.2f, 0.4f, 0.6f, 0.8f, 1f)) {
+                    for (f in floatArrayOf(0.14f, 0.28f, 0.42f, 0.57f, 0.71f, 0.85f, 1f)) {
                         val w = r * (f.rf * open)
                         drawOval(
                             paint = line,
@@ -296,11 +358,16 @@ private fun BreatheContent(p: BreathePattern, textPx: Float, linePx: Float) {
             }
 
             val small = RemotePaint {
-                color = ink.rc
+                color = accent.rc
                 style = RemotePaintingStyle.Fill
                 textSize = textPx.rf
             }
-            val pad = m * 0.09f.rf
+            val soft = RemotePaint {
+                color = ink.copy(alpha = 0.7f).rc
+                style = RemotePaintingStyle.Fill
+                textSize = textPx.rf
+            }
+            val pad = m * 0.11f.rf
             // top left: which drawing; top right: seconds left in the phase while it runs
             drawAnchoredText(text = p.art.label.rs, anchorX = pad, anchorY = pad, paint = small, panX = (-1f).rf, panY = (-1f).rf)
             drawAnchoredText(
@@ -310,7 +377,7 @@ private fun BreatheContent(p: BreathePattern, textPx: Float, linePx: Float) {
             // bottom: the word while it runs, the invitation while it rests
             drawAnchoredText(
                 text = running.select(word, "TAP TO BREATHE".rs),
-                anchorX = cx, anchorY = size.height - pad, paint = small, panX = 0f.rf, panY = 1f.rf,
+                anchorX = cx, anchorY = size.height - pad, paint = soft, panX = 0f.rf, panY = 1f.rf,
             )
         }
     }
