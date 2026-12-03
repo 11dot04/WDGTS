@@ -350,23 +350,65 @@ class LinePacker(private val flow: FlowLayout) {
                 }
             }
         }
+        // third pass: a short line left on its own would sit there like a stray; it joins the calls / chips line when the two
+        // fit together (the battery with the missed call, a step count with the chips). One partner per line.
+        fun tailLine(b: Block) = b.tail && b.id != "music" && '+' !in b.id && b.segments.count { it.isNotEmpty() } == 1
+        val ti = out.indexOfFirst { tailLine(it) }
+        if (ti >= 0) {
+            val t = out[ti]
+            val tl = t.segments.first { it.isNotEmpty() }
+            for (si in out.indices) {
+                val s = out[si]
+                if (si == ti || s.tail || !single(s)) continue
+                val line = s.segments.first { it.isNotEmpty() } + Space + Space + tl
+                if (!flow.fits(line, maxW)) continue
+                val merged = t.copy(
+                    id = t.id + "+" + s.id, segments = listOf(line), compact = null, folds = emptyList(),
+                    optional = t.optional && s.optional, urgent = t.urgent || s.urgent, droppable = false,
+                )
+                partners[merged.id] = listOf(t.id, s.id)
+                out[ti] = merged
+                out.removeAt(si)
+                break
+            }
+        }
         return out
     }
+
+    /** Width of a laid-out line in design units. */
+    private fun lineWidth(l: Line): Float = l.lastOrNull()?.let { it.x + it.w } ?: 0f
 
     fun pack(blocks: List<Block>, slots: Int, maxW: Float): List<Line> = packed(blocks, slots, maxW).first
 
     /** The lines, and the ids of the blocks that got a line (an absorbed block counts as placed with the one that absorbed it). */
     fun packed(blocks: List<Block>, slots: Int, maxW: Float): Pair<List<Line>, Set<String>> {
         val out = MutableList<Line>(slots) { emptyList() }
+        val owner = arrayOfNulls<Block>(slots)
         val ids = HashSet<String>()
         var last: HudGlyph? = null
-        for (pl in HudPlan.plan(pair(absorb(blocks, maxW).map { fold(it, maxW) }, maxW), slots)) {
+        var prepared = pair(absorb(blocks, maxW).map { fold(it, maxW) }, maxW)
+        var plans = HudPlan.plan(prepared, slots)
+        // the fifth line is the last resort: a two-line block that has a slim version gives up its second line before
+        // the content grows past [Hud.AMBIENT_BODY_LINES] body lines
+        if ((plans.maxOfOrNull { it.start + it.lines } ?: 0) > Hud.AMBIENT_BODY_LINES) {
+            var changed = false
+            prepared = prepared.map { b ->
+                val slim = b.slim
+                if (slim != null && b.segments.count { it.isNotEmpty() } > 1) {
+                    changed = true
+                    b.copy(segments = listOf(slim), compact = null, folds = emptyList(), slim = null)
+                } else b
+            }
+            if (changed) plans = HudPlan.plan(prepared, slots)
+        }
+        for (pl in plans) {
             ids += pl.block.id
             partners[pl.block.id]?.let { ids += it }
             if (pl.compact) {
                 val (toks, g) = ActionPills.apply(pl.block.compact.orEmpty(), last, pl.block)
                 last = g
                 out[pl.start] = flow.layout(toks, maxW, 1).firstOrNull() ?: emptyList()
+                owner[pl.start] = pl.block
                 continue
             }
             val s = pl.block.segments.filter { it.isNotEmpty() }
@@ -374,6 +416,22 @@ class LinePacker(private val flow: FlowLayout) {
                 val (toks, g) = ActionPills.apply(s[i], last, pl.block)
                 last = g
                 out[pl.start + i] = flow.layout(toks, maxW, 1).firstOrNull() ?: emptyList()
+                owner[pl.start + i] = pl.block
+            }
+        }
+        // balance: a short, loose complication directly above a much longer last line reads as left over, so the short
+        // one goes lowest (the staircase narrows towards the bottom). Weather keeps its place under the date, and
+        // blocks that cannot move (anything with more than one line, urgent ones) stay where they are.
+        val lastIdx = out.indexOfLast { it.isNotEmpty() }
+        if (lastIdx >= 1) {
+            val a = lastIdx - 1
+            val oa = owner[a]
+            val ob = owner[lastIdx]
+            if (oa != null && ob != null && oa !== ob && oa.pairable && !oa.urgent && oa.kind != "weather" &&
+                oa.segments.count { it.isNotEmpty() } == 1 && ob.segments.count { it.isNotEmpty() } == 1 &&
+                lineWidth(out[a]) < maxW * 0.45f && lineWidth(out[lastIdx]) > lineWidth(out[a]) * 1.6f
+            ) {
+                val tmp = out[a]; out[a] = out[lastIdx]; out[lastIdx] = tmp
             }
         }
         return out to ids

@@ -181,6 +181,12 @@ data class Block(
     val tail: Boolean = false,
     /** Dropped first when the weather would rather have its own line than a temperature chip on line 1. */
     val droppable: Boolean = false,
+    /**
+     * A one-line version without the secondary information (the music block without its artist). Used instead of
+     * reaching for the fifth line: the packer swaps it in when the block's two lines would push the content past
+     * [Hud.AMBIENT_BODY_LINES] body lines.
+     */
+    val slim: List<Token>? = null,
 )
 
 /**
