@@ -12,14 +12,18 @@ import android.graphics.Typeface
 import android.os.Build
 import android.widget.RemoteViews
 import androidx.annotation.RequiresApi
+import androidx.compose.remote.creation.compose.action.valueChangeAction
 import androidx.compose.remote.creation.compose.capture.captureSingleRemoteDocument
 import androidx.compose.remote.creation.compose.layout.RemoteAlignment
 import androidx.compose.remote.creation.compose.layout.RemoteBox
 import androidx.compose.remote.creation.compose.layout.RemoteCanvas
 import androidx.compose.remote.creation.compose.layout.RemoteComposable
 import androidx.compose.remote.creation.compose.layout.RemoteOffset
+import androidx.compose.remote.creation.compose.layout.RemoteSize
 import androidx.compose.remote.creation.compose.modifier.RemoteModifier
+import androidx.compose.remote.creation.compose.modifier.clickable
 import androidx.compose.remote.creation.compose.modifier.fillMaxSize
+import androidx.compose.remote.creation.compose.state.MutableRemoteFloat
 import androidx.compose.remote.creation.compose.state.RemoteFloat
 import androidx.compose.remote.creation.compose.state.RemotePaint
 import androidx.compose.remote.creation.compose.state.RemotePaintingStyle
@@ -30,6 +34,7 @@ import androidx.compose.remote.creation.compose.state.rf
 import androidx.compose.remote.creation.compose.state.rs
 import androidx.compose.remote.creation.profile.RcPlatformProfiles
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import com.wdgts.R
 import com.wdgts.core.Prefs
@@ -42,6 +47,9 @@ import kotlinx.coroutines.runBlocking
  * The whole cycle must divide an hour exactly (3600 s). The launcher's clock variable wraps every hour, and a cycle
  * that divides it makes that wrap land on the start of a breath instead of cutting one in half.
  */
+/** The three drawings, after Nothing's Breathing break widgets: Calm (rays), Focus (meridians), Relax (circle and lenses). */
+enum class BreatheArt(val label: String) { CALM("CALM"), FOCUS("FOCUS"), RELAX("RELAX") }
+
 class BreathePattern(
     val name: String,
     val inhale: Int,
@@ -49,8 +57,12 @@ class BreathePattern(
     val exhale: Int,
     val holdOut: Int,
     val blurb: String,
+    val art: BreatheArt,
 ) {
     val total: Int get() = inhale + holdIn + exhale + holdOut
+
+    /** A tap runs about a minute of breathing: whole cycles, so it always ends on an empty breath. */
+    val cycles: Int get() = maxOf(2, Math.round(60f / total))
 
     /** Breaths a minute at this pace. */
     val perMinute: Float get() = 60f / total
@@ -60,10 +72,10 @@ class BreathePattern(
 }
 
 val BREATHE_PATTERNS = listOf(
-    BreathePattern("Box", 4, 4, 4, 4, "Four in, four held, four out, four held. Steady and even; good before something stressful."),
-    BreathePattern("Calm", 5, 0, 5, 0, "Five in, five out: about six breaths a minute, the pace that tends to settle heart rate."),
-    BreathePattern("Long out", 4, 0, 8, 0, "A short breath in and a long one out. The slow exhale is what quietens you down."),
-    BreathePattern("4-7-8", 4, 7, 8, 1, "Four in, seven held, eight out, with a one second rest so the cycle lasts twenty."),
+    BreathePattern("Box", 4, 4, 4, 4, "Four in, four held, four out, four held. Steady and even; good before something stressful.", BreatheArt.FOCUS),
+    BreathePattern("Calm", 5, 0, 5, 0, "Five in, five out: about six breaths a minute, the pace that tends to settle heart rate.", BreatheArt.CALM),
+    BreathePattern("Long out", 4, 0, 8, 0, "A short breath in and a long one out. The slow exhale is what quietens you down.", BreatheArt.RELAX),
+    BreathePattern("4-7-8", 4, 7, 8, 1, "Four in, seven held, eight out, with a one second rest so the cycle lasts twenty.", BreatheArt.RELAX),
 )
 
 /**
@@ -71,8 +83,10 @@ val BREATHE_PATTERNS = listOf(
  * Android 15 and up carries inside a RemoteViews) in which the circle's size, the word and the countdown are formulas
  * of the clock. The launcher evaluates them every frame by itself, so the app sleeps and nothing is re-pushed.
  *
- * Always on: glance at it at any moment and breathe with the circle. Choosing a different pattern in the app rebuilds
- * the document with that pattern's numbers.
+ * At rest it is a still drawing. A tap starts about a minute of guided breathing (the drawing swells and shrinks, the
+ * word and the seconds left show), then it settles back. The tap is handled inside the document: it stores the
+ * document's own animation clock, and every frame is a formula of the time since that tap. Choosing a different
+ * pattern in the app rebuilds the document with that pattern's numbers.
  */
 class BreatheWidget : AppWidgetProvider() {
 
@@ -107,37 +121,61 @@ class BreatheWidget : AppWidgetProvider() {
                     context = c,
                     // the profile that says "this document is for a home-screen widget"
                     profile = RcPlatformProfiles.WIDGETS_V6,
-                ) { BreatheContent(p, 13f * c.resources.displayMetrics.density) }
+                ) { BreatheContent(p, 11f * c.resources.displayMetrics.density, 1.6f * c.resources.displayMetrics.density) }
             }
             return RemoteViews(RemoteViews.DrawInstructions.Builder(listOf(doc.bytes)).build())
         }
 
         /**
-         * One still frame, for the in-app preview and the gallery: the same card, a breath a little over half in,
-         * with the word and the count it would show.
+         * One still frame, for the in-app preview and the gallery: the widget at rest, the drawing half full.
          */
         fun preview(c: Context, w: Int, h: Int): Bitmap = Render.bitmap(w, h) {
             val ink = 0xFFF2F2EE.toInt()
             val p = pattern(c)
             val card = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF111111.toInt() }
-            drawRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), h * 0.18f, h * 0.18f, card)
+            drawRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), h * 0.16f, h * 0.16f, card)
 
-            val areaH = h * 0.70f
-            val minDim = minOf(w.toFloat(), areaH)
+            val m = minOf(w, h).toFloat()
             val cx = w / 2f
-            val cy = h * 0.08f + areaH / 2f
-            val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE; strokeWidth = h * 0.014f; color = ink; alpha = 110
+            val cy = h * 0.54f
+            val maxR = m * 0.34f
+            val level = 0.5f                                   // the resting pose
+            val r = maxR * (0.42f + 0.58f * level)
+            val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = m * 0.011f; color = ink }
+            val faint = Paint(line).apply { alpha = 90 }
+            when (p.art) {
+                BreatheArt.CALM -> for (i in 0 until 8) {
+                    val a = Math.PI / 4 * i
+                    val inner = maxR * (0.10f + 0.34f * level)
+                    val outer = maxR * (0.34f + 0.66f * level)
+                    drawLine(cx + inner * Math.cos(a).toFloat(), cy + inner * Math.sin(a).toFloat(),
+                        cx + outer * Math.cos(a).toFloat(), cy + outer * Math.sin(a).toFloat(), line)
+                }
+                BreatheArt.FOCUS -> {
+                    val open = 0.30f + 0.70f * level
+                    for (f in floatArrayOf(0.2f, 0.4f, 0.6f, 0.8f, 1f)) {
+                        val ww = r * f * open
+                        drawOval(RectF(cx - ww, cy - r, cx + ww, cy + r), line)
+                    }
+                }
+                BreatheArt.RELAX -> {
+                    drawCircle(cx, cy, r, line)
+                    val open = 0.25f + 0.75f * level
+                    for (f in floatArrayOf(0.45f, 0.8f)) {
+                        val ww = r * f * open
+                        drawOval(RectF(cx - ww, cy - r, cx + ww, cy + r), faint)
+                    }
+                }
             }
-            drawCircle(cx, cy, minDim * 0.46f, ring)
-            val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink }
-            drawCircle(cx, cy, minDim * (0.18f + (0.46f - 0.18f) * 0.62f), fill)
-
             val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = ink; typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-                textSize = h * 0.085f; textAlign = Paint.Align.CENTER; letterSpacing = 0.06f
+                color = ink; typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
+                textSize = m * 0.07f; letterSpacing = 0.06f
             }
-            drawText("INHALE · ${p.inhale - 1}", cx, h * 0.92f, text)
+            val pad = m * 0.09f
+            text.textAlign = Paint.Align.LEFT
+            drawText(p.art.label, pad, pad + text.textSize, text)
+            text.textAlign = Paint.Align.CENTER
+            drawText("TAP TO BREATHE", cx, h - pad, text)
         }
     }
 }
@@ -149,45 +187,48 @@ private fun clamp01(x: RemoteFloat): RemoteFloat =
 /** Smoothstep: 0 to 1 with a soft start and a soft end, so the breath eases instead of ramping. */
 private fun ease(x: RemoteFloat): RemoteFloat = x * x * (3f.rf - 2f.rf * x)
 
-/**
- * How much of the drawing the widget includes. The Android 16 launcher shows a red warning triangle for a document it
- * can't play, and it doesn't say which part. If you see one, lower this by one and rebuild; the stage that works is
- * the one the launcher can play.
- *
- *   1  the card and the breathing circle (what the first test did, plus a rounded card)
- *   2  + the word (INHALE / HOLD / EXHALE), picked by the clock
- *   3  + the whole seconds left in the phase (4, 3, 2, 1)
- */
-private const val STAGE = 3
+/** How full the drawing sits when nobody is breathing with it. */
+private const val REST_LEVEL = 0.5f
+
+/** Eight ray directions for Calm, as unit vectors (cos, sin) of 0, 45, 90 ... degrees. */
+private val RAYS = (0 until 8).map { i -> Math.cos(Math.PI / 4 * i).toFloat() to Math.sin(Math.PI / 4 * i).toFloat() }
 
 @Composable
 @RemoteComposable
 @SuppressLint("RestrictedApiAndroidX")
-private fun BreatheContent(p: BreathePattern, textPx: Float) {
+private fun BreatheContent(p: BreathePattern, textPx: Float, linePx: Float) {
     val ink = Color(0xFFF2F2EE)
 
-    // Where we are in the cycle, in seconds, and the four boundaries between the phases.
-    val t = RemoteTimeVariables.continuousSeconds % p.total.toFloat().rf
+    // The document's own clock, stored at the moment of the tap. Far in the past = no session yet.
+    val start = remember { MutableRemoteFloat(-1000f) }
+    val since = RemoteTimeVariables.animationTime - start
+    val sessionEnd = (p.cycles * p.total).toFloat().rf
+    // 1 while a session runs, 0 otherwise
+    val run: RemoteFloat = since.isLessThan(0f.rf).select(0f.rf, since.isGreaterThan(sessionEnd).select(0f.rf, 1f.rf))
+    val running = run.isGreaterThan(0.5f.rf)
+
+    // where we are in the cycle, in seconds, and the four boundaries between the phases
+    val t = since % p.total.toFloat().rf
     val b1 = p.inhale.toFloat().rf
     val b2 = (p.inhale + p.holdIn).toFloat().rf
     val b3 = (p.inhale + p.holdIn + p.exhale).toFloat().rf
     val end = p.total.toFloat().rf
 
-    // 0 empty, 1 full. In-breath eases up from 0 to b1; out-breath eases down from b2 to b3. A pattern with no hold has
-    // b2 equal to b1, so the out-breath starts as the in-breath ends; no phase of length zero is ever divided by.
+    // 0 empty, 1 full. A pattern with no hold has b2 equal to b1, so no phase of length zero is ever divided by.
     val breathedIn = ease(clamp01(t / b1))
     val breathedOut = ease(clamp01((t - b2) / p.exhale.toFloat().rf))
-    val level = breathedIn - breathedOut
+    val breathing = breathedIn - breathedOut
+    val level = run * breathing + (1f.rf - run) * REST_LEVEL.rf
 
-    // The word, and the whole seconds left in this phase.
     val word: RemoteString =
         t.isLessThan(b1).select("INHALE".rs, t.isLessThan(b2).select("HOLD".rs, t.isLessThan(b3).select("EXHALE".rs, "HOLD".rs)))
     val phaseEnd = t.isLessThan(b1).select(b1, t.isLessThan(b2).select(b2, t.isLessThan(b3).select(b3, end)))
     val left = (phaseEnd - t + 0.9999f.rf).toRemoteInt().toRemoteString()
-    val label: RemoteString = if (STAGE >= 3) word + " · ".rs + left else word
 
-    // Everything is drawn on one canvas, as in the first test: no text component, no layout beyond the box.
-    RemoteBox(modifier = RemoteModifier.fillMaxSize(), contentAlignment = RemoteAlignment.Center) {
+    RemoteBox(
+        modifier = RemoteModifier.fillMaxSize().clickable(valueChangeAction(start, RemoteTimeVariables.animationTime)),
+        contentAlignment = RemoteAlignment.Center,
+    ) {
         RemoteCanvas(modifier = RemoteModifier.fillMaxSize()) {
             val corner = size.minDimension * 0.16f.rf
             drawRoundRect(
@@ -198,40 +239,79 @@ private fun BreatheContent(p: BreathePattern, textPx: Float) {
                 cornerRadius = RemoteOffset(corner, corner),
             )
 
-            val maxR = size.minDimension * 0.36f.rf
-            val minR = size.minDimension * 0.14f.rf
-            val radius = minR + (maxR - minR) * level
-
-            // the full-breath outline, so you can see where the circle is heading
-            drawCircle(
-                paint = RemotePaint {
-                    color = ink.copy(alpha = 0.45f).rc
-                    style = RemotePaintingStyle.Stroke
-                    strokeWidth = 3f.rf
-                },
-                radius = maxR,
-            )
-            // the breath itself
-            drawCircle(
-                paint = RemotePaint {
-                    color = ink.rc
-                    style = RemotePaintingStyle.Fill
-                },
-                radius = radius,
-            )
-
-            if (STAGE >= 2) {
-                drawAnchoredText(
-                    text = label,
-                    anchorX = size.width * 0.5f.rf,
-                    anchorY = size.height * 0.92f.rf,
-                    paint = RemotePaint {
-                        color = ink.rc
-                        style = RemotePaintingStyle.Fill
-                        textSize = textPx.rf
-                    },
-                )
+            val line = RemotePaint {
+                color = ink.rc
+                style = RemotePaintingStyle.Stroke
+                strokeWidth = linePx.rf
             }
+            val faint = RemotePaint {
+                color = ink.copy(alpha = 0.35f).rc
+                style = RemotePaintingStyle.Stroke
+                strokeWidth = linePx.rf
+            }
+            val cx = size.width * 0.5f.rf
+            val cy = size.height * 0.54f.rf
+            val m = size.minDimension
+            val maxR = m * 0.34f.rf
+            val r = maxR * (0.42f.rf + 0.58f.rf * level)           // the drawing's radius, from small (empty) to full
+
+            when (p.art) {
+                BreatheArt.CALM -> {
+                    // eight rays that draw in toward the middle on the out-breath
+                    val inner = maxR * (0.10f.rf + 0.34f.rf * level)
+                    val outer = maxR * (0.34f.rf + 0.66f.rf * level)
+                    for ((dx, dy) in RAYS) {
+                        drawLine(
+                            paint = line,
+                            start = RemoteOffset(cx + inner * dx.rf, cy + inner * dy.rf),
+                            end = RemoteOffset(cx + outer * dx.rf, cy + outer * dy.rf),
+                        )
+                    }
+                }
+                BreatheArt.FOCUS -> {
+                    // meridian lenses that open as the breath fills
+                    val open = 0.30f.rf + 0.70f.rf * level
+                    for (f in floatArrayOf(0.2f, 0.4f, 0.6f, 0.8f, 1f)) {
+                        val w = r * (f.rf * open)
+                        drawOval(
+                            paint = line,
+                            topLeft = RemoteOffset(cx - w, cy - r),
+                            size = RemoteSize(w * 2f.rf, r * 2f.rf),
+                        )
+                    }
+                }
+                BreatheArt.RELAX -> {
+                    // a circle with two lenses inside it that open the same way
+                    drawCircle(paint = line, radius = r, center = RemoteOffset(cx, cy))
+                    val open = 0.25f.rf + 0.75f.rf * level
+                    for (f in floatArrayOf(0.45f, 0.8f)) {
+                        val w = r * (f.rf * open)
+                        drawOval(
+                            paint = faint,
+                            topLeft = RemoteOffset(cx - w, cy - r),
+                            size = RemoteSize(w * 2f.rf, r * 2f.rf),
+                        )
+                    }
+                }
+            }
+
+            val small = RemotePaint {
+                color = ink.rc
+                style = RemotePaintingStyle.Fill
+                textSize = textPx.rf
+            }
+            val pad = m * 0.09f.rf
+            // top left: which drawing; top right: seconds left in the phase while it runs
+            drawAnchoredText(text = p.art.label.rs, anchorX = pad, anchorY = pad, paint = small, panX = (-1f).rf, panY = (-1f).rf)
+            drawAnchoredText(
+                text = running.select(left, "".rs),
+                anchorX = size.width - pad, anchorY = pad, paint = small, panX = 1f.rf, panY = (-1f).rf,
+            )
+            // bottom: the word while it runs, the invitation while it rests
+            drawAnchoredText(
+                text = running.select(word, "TAP TO BREATHE".rs),
+                anchorX = cx, anchorY = size.height - pad, paint = small, panX = 0f.rf, panY = 1f.rf,
+            )
         }
     }
 }
