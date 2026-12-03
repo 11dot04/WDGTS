@@ -140,10 +140,13 @@ class BreatheWidget : AppWidgetProvider() {
             for (id in ids) m.updateAppWidget(id, views)
         }
 
-        /** Seconds since local midnight at [ms], as the document's own clock reads it. */
+        /**
+         * Seconds into the current hour at [ms], as the document's own clock reads it (its clock counts 0 to 3600 and
+         * wraps every hour). A session lasts about a minute, so the hour clock is plenty.
+         */
         private fun daySeconds(ms: Long): Float {
             val cal = Calendar.getInstance().apply { timeInMillis = ms }
-            return cal.get(Calendar.HOUR_OF_DAY) * 3600f + cal.get(Calendar.MINUTE) * 60f + cal.get(Calendar.SECOND) + cal.get(Calendar.MILLISECOND) / 1000f
+            return cal.get(Calendar.MINUTE) * 60f + cal.get(Calendar.SECOND) + cal.get(Calendar.MILLISECOND) / 1000f
         }
 
         private fun build(c: Context): RemoteViews {
@@ -154,7 +157,14 @@ class BreatheWidget : AppWidgetProvider() {
             val live = started > 0L && System.currentTimeMillis() < started + sessionMs(c) + 1000L
             // a quarter second of lead: the push takes a moment to reach the launcher
             val start = if (live) daySeconds(started + 250L) else IDLE
-            return drawn(c, p, start)
+            return try {
+                drawn(c, p, start)
+            } catch (t: Throwable) {
+                // Say what went wrong in the widget itself, so it can be read off the home screen.
+                RemoteViews(c.packageName, R.layout.widget_breathe_loading).apply {
+                    setTextViewText(R.id.breathe_msg, "${t.javaClass.simpleName}: ${t.message}".take(300))
+                }
+            }
         }
 
         @RequiresApi(35)
@@ -260,10 +270,11 @@ private fun BreatheContent(p: BreathePattern, textPx: Float, linePx: Float, star
         )
     }
 
-    // Seconds since midnight on the document's own clock, minus the baked start. At rest the start is far away.
-    val daySec = RemoteTimeVariables.hourOfDay.toRemoteFloat() * 3600f.rf + RemoteTimeVariables.continuousSeconds
-    val raw = daySec - startDaySec.rf
-    val since = raw.isLessThan(0f.rf).select(raw + 86400f.rf, raw)
+    // Seconds on the document's own hour clock, minus the baked start. At rest the start is far away.
+    // (Only the float clock is used: the hour-of-day variable is an integer, and turning it into a float is not
+    // something the Android 16 widget profile accepts.)
+    val raw = RemoteTimeVariables.continuousSeconds - startDaySec.rf
+    val since = raw.isLessThan(0f.rf).select(raw + 3600f.rf, raw)
     val sessionEnd = (p.cycles * p.total).toFloat().rf
     // 1 while a session runs, 0 otherwise
     val run: RemoteFloat = since.isLessThan(0f.rf).select(0f.rf, since.isGreaterThan(sessionEnd).select(0f.rf, 1f.rf))
