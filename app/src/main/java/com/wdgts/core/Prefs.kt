@@ -55,6 +55,10 @@ object Prefs {
     fun breathePattern(c: Context) = sp(c).getInt("breathe_pattern", 0)
     fun setBreathePattern(c: Context, i: Int) = sp(c).edit().putInt("breathe_pattern", i).apply()
 
+    /** When the last tap started a breathing session (epoch ms); 0 = none running. */
+    fun breatheStart(c: Context) = sp(c).getLong("breathe_start", 0L)
+    fun setBreatheStart(c: Context, ms: Long) = sp(c).edit().putLong("breathe_start", ms).apply()
+
     // --- kanji ---
     fun jlpt(c: Context) = sp(c).getInt("jlpt", 5)
     fun setJlpt(c: Context, n: Int) = sp(c).edit().putInt("jlpt", n).apply()
