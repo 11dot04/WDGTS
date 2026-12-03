@@ -161,6 +161,7 @@ private fun HudScreen(onBack: () -> Unit, go: (Screen) -> Unit) {
     var bySun by remember { mutableStateOf(HudPrefs.dayNightBySun(c)) }
     var layout by remember { mutableIntStateOf(HudPrefs.musicLayout(c)) }
     var control by remember { mutableIntStateOf(HudPrefs.musicControl(c)) }
+    var dropArtist by remember { mutableStateOf(HudPrefs.dropArtistFirst(c)) }
     var fill by remember { mutableStateOf(HudPrefs.fill(c)) }
     var you by remember { mutableStateOf(HudPrefs.materialYou(c)) }
     var source by remember { mutableIntStateOf(HudPrefs.source(c)) }
@@ -241,6 +242,9 @@ private fun HudScreen(onBack: () -> Unit, go: (Screen) -> Unit) {
             }
             WSetting("Button") {
                 WPick(listOf("Arrow (opens the player)", "Pause pill", "Cassette pill (pause)"), control) { control = it; HudPrefs.setMusicControl(c, it); refresh() }
+            }
+            WSetting("Artist when space is short") {
+                WChips(listOf("Keep", "Drop first"), if (dropArtist) 1 else 0) { dropArtist = it == 1; HudPrefs.setDropArtistFirst(c, dropArtist); refresh() }
             }
         }
 
@@ -527,7 +531,7 @@ private fun BreatheScreen(onBack: () -> Unit) {
             )
         },
     ) {
-        WCaption("On the home screen the circle breathes by itself. Glance at it any time and breathe with it. The picture above is one still frame.")
+        WCaption("On the home screen the drawing rests until you tap it. A tap starts about a minute of guided breathing, then it settles again. The picture above is the resting frame.")
         WLabel("Pace", count = BREATHE_PATTERNS.size)
         WPlate("Pattern · ${p.spoken}", p.blurb, count = BREATHE_PATTERNS.size) {
             WChips(BREATHE_PATTERNS.map { it.name }, sel) {
