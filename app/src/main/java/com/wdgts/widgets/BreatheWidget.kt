@@ -16,6 +16,7 @@ import android.widget.RemoteViews
 import androidx.annotation.RequiresApi
 import androidx.compose.remote.creation.compose.action.PendingIntentAction
 import androidx.compose.remote.creation.compose.action.rememberPendingIntentAction
+import androidx.compose.remote.creation.compose.capture.RemoteWriterEvents
 import androidx.compose.remote.creation.compose.capture.captureSingleRemoteDocument
 import androidx.compose.remote.creation.compose.layout.RemoteAlignment
 import androidx.compose.remote.creation.compose.layout.RemoteBox
@@ -175,6 +176,9 @@ class BreatheWidget : AppWidgetProvider() {
                     context = c,
                     // the profile that says "this document is for a home-screen widget"
                     profile = RcPlatformProfiles.WIDGETS_V6,
+                    // The tap is a PendingIntentAction, and writing one needs somewhere to put the PendingIntent; the
+                    // library leaves that to us. The collected intents come back on the document.
+                    writerEvents = RemoteWriterEvents(),
                 ) { BreatheContent(p, 10f * c.resources.displayMetrics.density, 1.1f * c.resources.displayMetrics.density, startDaySec) }
             }
             val rv = RemoteViews(RemoteViews.DrawInstructions.Builder(listOf(doc.bytes)).build())
