@@ -15,8 +15,7 @@ import android.os.Build
 import android.widget.RemoteViews
 import androidx.annotation.RequiresApi
 import androidx.compose.remote.creation.compose.action.PendingIntentAction
-import androidx.compose.remote.creation.compose.action.rememberPendingIntentAction
-import androidx.compose.remote.creation.compose.capture.RemoteWriterEvents
+import androidx.compose.remote.creation.compose.action.RemoteAction
 import androidx.compose.remote.creation.compose.capture.captureSingleRemoteDocument
 import androidx.compose.remote.creation.compose.layout.RemoteAlignment
 import androidx.compose.remote.creation.compose.layout.RemoteBox
@@ -120,6 +119,9 @@ class BreatheWidget : AppWidgetProvider() {
                 if (System.currentTimeMillis() >= Prefs.breatheStart(context) + sessionMs(context)) Prefs.setBreatheStart(context, 0L)
                 refreshAll(context)
             }
+            // A widget keeps showing the last thing it was given (even an error message) until something rebuilds it,
+            // and this widget has no update period. So rebuild it whenever the app itself has just been updated.
+            Intent.ACTION_MY_PACKAGE_REPLACED -> refreshAll(context)
             else -> super.onReceive(context, intent)
         }
     }
@@ -176,14 +178,17 @@ class BreatheWidget : AppWidgetProvider() {
                     context = c,
                     // the profile that says "this document is for a home-screen widget"
                     profile = RcPlatformProfiles.WIDGETS_V6,
-                    // The tap is a PendingIntentAction, and writing one needs somewhere to put the PendingIntent; the
-                    // library leaves that to us. The collected intents come back on the document.
-                    writerEvents = RemoteWriterEvents(),
                 ) { BreatheContent(p, 10f * c.resources.displayMetrics.density, 1.1f * c.resources.displayMetrics.density, startDaySec) }
             }
             val rv = RemoteViews(RemoteViews.DrawInstructions.Builder(listOf(doc.bytes)).build())
-            // the tap action is an id action: register its PendingIntent under that id, as the launcher expects
-            doc.pendingIntents.forEach { index, pi -> rv.setOnClickPendingIntent(PendingIntentAction.FIRST_ACTION_ID + index, pi) }
+            // the tap is an id action: register its PendingIntent under that id, as the launcher expects
+            rv.setOnClickPendingIntent(
+                TAP_ID,
+                PendingIntent.getBroadcast(
+                    c, 0, Intent(c, BreatheWidget::class.java).setAction(ACTION_TAP),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                ),
+            )
             return rv
         }
 
@@ -256,6 +261,24 @@ private const val IDLE = -100_000f
 /** How full the drawing sits when nobody is breathing with it. */
 private const val REST_LEVEL = 0.5f
 
+/** The id the launcher is told about when the widget is tapped: the id a launcher widget's first action uses. */
+private const val TAP_ID: Int = PendingIntentAction.FIRST_ACTION_ID
+
+/**
+ * A click action that only says "id [TAP_ID] was pressed", with no PendingIntent inside the document.
+ *
+ * The library's own PendingIntentAction can't be used with the Android 16 widget profile: that profile's writer is
+ * built without the place PendingIntents are collected, so writing one throws. Underneath, though, PendingIntentAction
+ * is just this id action plus a table of intents, and the table is what RemoteViews.setOnClickPendingIntent is. The id
+ * action class is internal to the library, so it is built by reflection; if the library renames it, this throws and
+ * the widget shows the error (see build()).
+ */
+private fun tapAction(): RemoteAction {
+    val k = Class.forName("androidx.compose.remote.creation.compose.action.HostIdAction")
+    val ctor = k.getConstructor(Int::class.javaPrimitiveType, RemoteString::class.java)
+    return ctor.newInstance(TAP_ID, null) as RemoteAction
+}
+
 /** Eight ray directions for Calm, as unit vectors (cos, sin) of 0, 45, 90 ... degrees. */
 private val RAYS = (0 until 8).map { i -> Math.cos(Math.PI / 4 * i).toFloat() to Math.sin(Math.PI / 4 * i).toFloat() }
 
@@ -266,13 +289,9 @@ private fun BreatheContent(p: BreathePattern, textPx: Float, linePx: Float, star
     val ink = Color(0xFFF2F2EE)
     val accent = p.art.accent
 
-    // The tap is a PendingIntent: the launcher sends it, the app rebuilds this document with the start time baked in.
-    val tap = rememberPendingIntentAction {
-        PendingIntent.getBroadcast(
-            it, 0, Intent(it, BreatheWidget::class.java).setAction(BreatheWidget.ACTION_TAP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
-    }
+    // The tap: a click that tells the launcher "id TAP_ID was pressed". The launcher runs whatever PendingIntent was
+    // registered for that id on the RemoteViews (see drawn()); the app then rebuilds this document with the start time.
+    val tap = tapAction()
 
     // Seconds on the document's own hour clock, minus the baked start. At rest the start is far away.
     // (Only the float clock is used: the hour-of-day variable is an integer, and turning it into a float is not
