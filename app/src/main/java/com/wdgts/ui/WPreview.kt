@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.wdgts.ui
 
 import android.appwidget.AppWidgetManager
@@ -78,6 +80,29 @@ import com.wdgts.wiki.WikiWidget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.util.lerp
 
 // ==========================================================
 // LIVE PREVIEWS
@@ -212,94 +237,270 @@ private fun MiniChip(text: String, selected: Boolean, onClick: () -> Unit) {
     ) { Text(text, style = wMono(10, if (selected) p.onAcid else p.soft, FontWeight.Bold, 1f)) }
 }
 
+/** The font size of a poster title, in dp. Every screen's title is this size. */
+private const val POSTER_SIZE = 150
+
+/** Splits a title into the one or two lines it is set on, breaking a long word mid-word like a poster. */
+private fun posterLines(text: String): List<String> {
+    if (text.isBlank()) return emptyList()
+    val key = text.uppercase()
+    val at = TitleBreaks[key] ?: if (key.length >= 7 && ' ' !in key) (key.length + 1) / 2 else null
+    return if (at == null) listOf(text) else listOf(text.take(at), text.drop(at))
+}
+
+/** The poster type: light, wide, tight. [wdth] is the width axis, narrowed by the fitting code when a line is too wide. */
+@Composable
+private fun posterStyle(sizeDp: Float, color: Color, wdth: Float): TextStyle {
+    val c = LocalContext.current
+    val d = LocalDensity.current
+    return TextStyle(
+        fontFamily = WFonts.poster(c, wdth), fontWeight = FontWeight.Light,
+        fontSize = with(d) { sizeDp.dp.toSp() }, lineHeight = with(d) { (sizeDp * 0.9f).dp.toSp() },
+        letterSpacing = with(d) { (-0.02f * sizeDp).dp.toSp() }, color = color,
+    )
+}
+
+/** The back arrow: a thick shaft and a curved head, the accent colour. [sizeDp] is its width and height. */
+@Composable
+private fun PosterArrow(sizeDp: Float, color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(sizeDp.dp)) {
+        val w = size.width
+        val h = size.height
+        val sw = h * 0.15f
+        drawLine(color, Offset(w * 0.98f, h / 2), Offset(w * 0.04f, h / 2), strokeWidth = sw, cap = StrokeCap.Round)
+        val head = Path().apply {
+            moveTo(w * 0.52f, h * 0.06f)
+            quadraticTo(w * 0.46f, h * 0.38f, w * 0.04f, h / 2)
+            quadraticTo(w * 0.46f, h * 0.62f, w * 0.52f, h * 0.94f)
+        }
+        drawPath(head, color, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
 /**
- * The pinned preview at the top of a settings screen. With several widgets on one screen (the two countdowns, the
- * three music widgets) a small switcher picks which one is shown.
+ * The huge title: one or two lines of light type, bleeding a little off both edges. The last line starts with the back
+ * arrow. Each line takes the widest width axis that keeps it within about 8% of the screen width.
+ */
+@Composable
+private fun PosterTitle(lines: List<String>, ink: Color, accent: Color, screenWidthDp: Float, onBack: () -> Unit, modifier: Modifier = Modifier) {
+    val measurer = rememberTextMeasurer()
+    val d = LocalDensity.current
+    val c = LocalContext.current
+    val arrowW = POSTER_SIZE * 0.36f
+    val gap = POSTER_SIZE * 0.10f
+    Column(modifier.fillMaxWidth().clipToBounds()) {
+        lines.forEachIndexed { i, line ->
+            val last = i == lines.lastIndex
+            val room = screenWidthDp * 1.08f - (if (last) arrowW + gap + 6f else 0f)
+            val steps = listOf(118f, 108f, 100f, 92f, 84f, 75f)
+            val base = posterStyle(POSTER_SIZE.toFloat(), ink, 118f)
+            val wdth = remember(line, room) {
+                steps.firstOrNull { w ->
+                    with(d) {
+                        measurer.measure(AnnotatedString(line), style = base.copy(fontFamily = WFonts.poster(c, w)), softWrap = false).size.width.toDp().value <= room
+                    }
+                } ?: steps.last()
+            }
+            Row(Modifier.offset(x = (-POSTER_SIZE * 0.035f).dp), verticalAlignment = Alignment.CenterVertically) {
+                if (last) {
+                    Box(
+                        Modifier.padding(start = (POSTER_SIZE * 0.05f).dp).size(width = (arrowW + gap).dp, height = (POSTER_SIZE * 0.6f).dp)
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onBack() },
+                        contentAlignment = Alignment.CenterStart,
+                    ) { PosterArrow(arrowW, accent) }
+                }
+                Text(
+                    line, style = posterStyle(POSTER_SIZE.toFloat(), ink, wdth), maxLines = 1, softWrap = false,
+                    modifier = Modifier.wrapContentWidth(align = Alignment.Start, unbounded = true),
+                )
+            }
+        }
+    }
+}
+
+/** A switcher chip on the poster, drawn in the poster's own ink. */
+@Composable
+private fun StageChip(text: String, selected: Boolean, tint: WTint, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    Box(
+        Modifier
+            .clip(shape)
+            .background(if (selected) tint.ink else Color.Transparent)
+            .border(1.5.dp, tint.ink.copy(alpha = if (selected) 1f else 0.55f), shape)
+            .clickable { onClick() }
+            .padding(horizontal = 11.dp, vertical = 5.dp),
+    ) { Text(text, style = wMono(10, if (selected) tint.bottom else tint.ink, FontWeight.Bold, 1.2f)) }
+}
+
+/**
+ * The poster half of a detail screen (see WSubFrame): the screen's gradient, the title, the widget at real size and a
+ * little data beside it. Drawn full screen. Pulling it up opens the settings sheet; as the sheet opens, the title folds
+ * into a header on top and the widget shrinks to sit beside it.
  *
- * Given a [title], the screen title is set over it in the poster style and rides over the card's top edge, never cut
- * by it. As the list under it scrolls, the title folds away and only the preview stays pinned. Given [spec] readouts,
- * a square widget shares its card with them (the widget on the left, the numbers on the right), so the card has no
- * dead space; a wide widget (the HUD, F1) takes the whole card.
+ * With several widgets on one screen (the two countdowns, the three music widgets) small chips switch which is shown.
+ * Given [spec] readouts, a square widget shares the poster with them. [height] is kept for older callers and ignored.
  */
 @Composable
 fun PreviewStage(
     kinds: List<WidgetKind>,
     modifier: Modifier = Modifier,
-    height: Dp = 148.dp,
+    @Suppress("UNUSED_PARAMETER") height: Dp = 148.dp,
     title: String? = null,
     spec: List<SpecItem> = emptyList(),
 ) {
     val p = LocalW.current
-    var sel by remember(kinds.first().id) { mutableIntStateOf(0) }
-    val kind = kinds[sel.coerceIn(0, kinds.lastIndex)]
-    val collapse = LocalStageCollapse.current
-    val density = LocalDensity.current.density
-    val shape = RoundedCornerShape(26.dp)
-    val riseDp = 26
-    val inset = if (title != null) 22.dp else 0.dp
-    val beside = spec.isNotEmpty() && kind.ratio < 1.5f
+    val ctl = LocalSheet.current
+    val onBack = LocalOnBack.current
+    val density = LocalDensity.current
+    val tint = remember(title, p.dark) { tintFor(hueFor(title), p.dark) }
+    var sel by remember(kinds.firstOrNull()?.id) { mutableIntStateOf(0) }
+    val kind = if (kinds.isEmpty()) null else kinds[sel.coerceIn(0, kinds.lastIndex)]
+    val lines = remember(title) { posterLines(title.orEmpty()) }
+    val openFlag = { ctl?.fraction ?: 0f }
+    val showBig by remember { derivedStateOf { openFlag() < 0.6f } }
+    val showSmall by remember { derivedStateOf { openFlag() > 0.4f } }
 
-    Column(modifier.fillMaxWidth()) {
-        if (title != null) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .zIndex(1f)
-                    .layout { m, c ->
-                        val pl = m.measure(c)
-                        val h = (pl.height * (1f - collapse())).toInt()
-                        layout(pl.width, h) { pl.placeRelative(0, h - pl.height) }
-                    }
-                    .clipToBounds()
-                    .graphicsLayer { alpha = 1f - collapse() },
-            ) { WTitle(title) }
-        }
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .layout { m, c ->
-                    val pl = m.measure(c)
-                    // the card rides up under the foot of the title, and settles back as the title folds
-                    val up = if (title != null) (riseDp * density * (1f - collapse())).toInt() else 0
-                    layout(pl.width, pl.height - up) { pl.placeRelative(0, -up) }
-                }
-                .background(p.paper, shape)
-                .wSurface(shape),
-        ) {
-            Row(Modifier.fillMaxWidth().height(height + inset).padding(top = inset), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                    StageGrid(Modifier.fillMaxSize())
-                    WidgetImage(kind, Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp))
-                }
-                if (beside) {
-                    Column(
-                        Modifier.weight(1f).fillMaxHeight().padding(end = 20.dp, top = 12.dp, bottom = 12.dp),
-                        verticalArrangement = Arrangement.SpaceEvenly,
+    BoxWithConstraints(
+        modifier.fillMaxSize().draggable(
+            // pulling anywhere on the poster, the widget included, opens the sheet; pulling the header down closes it
+            orientation = Orientation.Vertical,
+            enabled = ctl != null,
+            state = rememberDraggableState { ctl?.dragBy(it) },
+            onDragStopped = { ctl?.settle(it) },
+        ),
+    ) {
+        val w = maxWidth.value
+        val h = maxHeight.value
+        val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding().value
+
+        // where everything sits when the poster is showing (dp)
+        val lineH = POSTER_SIZE * 0.9f
+        val titleTop = h - lines.size * lineH + POSTER_SIZE * 0.12f
+        val wC = kind?.wDp?.toFloat() ?: 0f
+        val hC = kind?.hDp?.toFloat() ?: 0f
+        val narrow = kind != null && kind.ratio < 1.5f
+        val xC = w - wC - 20f
+        val yC = (if (narrow) titleTop + lineH * 0.5f - hC else titleTop - hC - 14f).coerceAtLeast(status + 64f)
+
+        // where the widget goes when the sheet is open (dp): to the right, under the small title
+        val titleRowH = 52f
+        val widgetRowH = 76f
+        val sD = if (kind == null) 1f else minOf(widgetRowH / hC, 170f / wC)
+        val xD = w - 18f - wC * sD
+        val yD = status + 8f + titleRowH + 8f
+        val dockDp = status + 8f + titleRowH + (if (kind != null) 8f + widgetRowH else 0f) + 12f
+        SideEffect { ctl?.dockPx = with(density) { dockDp.dp.toPx() } }
+
+        // the atmosphere
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(0f to tint.top, 0.82f to tint.bottom, 1f to tint.bottom),
+            ),
+        )
+
+        // the poster
+        Box(Modifier.fillMaxSize()) {
+            if (showBig) {
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - 2f * openFlag()).coerceIn(0f, 1f) }) {
+                    // the top line: what it is, and the way into the settings
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = (status + 14f).dp, start = 20.dp, end = 20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        spec.forEach { item ->
-                            Column {
-                                Box(Modifier.fillMaxWidth().height(1.5.dp).background(p.ink))
-                                Spacer(Modifier.height(4.dp))
-                                Row(verticalAlignment = Alignment.Top) {
-                                    FitWidthText(item.value, 40, p.ink, Modifier.weight(1f, fill = false), spacing = -1.5f)
-                                    if (item.unit != null) Text(item.unit, style = wMono(11, p.ink, FontWeight.Bold, 0f), modifier = Modifier.padding(start = 3.dp, top = 5.dp))
-                                }
-                                Text(item.caption.uppercase(), style = wMono(9, p.soft, FontWeight.Medium, 1.2f))
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            if (kind != null) {
+                                LiveDot()
+                                Text("LIVE · ${kind.size}", style = wMono(10, tint.soft, FontWeight.Bold, 1.4f))
                             }
                         }
+                        Text(
+                            "SETTINGS ↑", style = wMono(10, tint.ink, FontWeight.Bold, 1.4f),
+                            modifier = Modifier.clip(RoundedCornerShape(50)).clickable { ctl?.open() }.padding(horizontal = 6.dp, vertical = 8.dp),
+                        )
                     }
+                    // chips and data beside a square widget; above a wide one
+                    if (kind != null && narrow) {
+                        Column(
+                            Modifier.offset(x = 20.dp, y = yC.dp).width((xC - 20f - 16f).coerceAtLeast(60f).dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            if (kinds.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                kinds.forEachIndexed { i, k -> StageChip(k.short, i == sel, tint) { sel = i } }
+                            }
+                            spec.forEach { item ->
+                                Column {
+                                    Box(Modifier.fillMaxWidth().height(1.5.dp).background(tint.ink))
+                                    Spacer(Modifier.height(2.dp))
+                                    Row(verticalAlignment = Alignment.Top) {
+                                        Text(item.value, style = posterStyle(46f, tint.ink, 100f), maxLines = 1, softWrap = false)
+                                        if (item.unit != null) Text(item.unit, style = wMono(11, tint.ink, FontWeight.Bold, 0f), modifier = Modifier.padding(start = 3.dp, top = 6.dp))
+                                    }
+                                    Text(item.caption.uppercase(), style = wMono(9, tint.soft, FontWeight.Medium, 1.2f))
+                                }
+                            }
+                        }
+                    } else if (kind != null && kinds.size > 1) {
+                        FlowRow(
+                            Modifier.offset(x = 20.dp, y = (yC - 34f).dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) { kinds.forEachIndexed { i, k -> StageChip(k.short, i == sel, tint) { sel = i } } }
+                    }
+                    // the title
+                    PosterTitle(lines, tint.ink, tint.accent, w, onBack, Modifier.align(Alignment.BottomStart).offset(y = (POSTER_SIZE * 0.12f).dp))
                 }
             }
-            Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    LiveDot()
-                    Text("LIVE · ${kind.size}", style = wMono(10, p.soft, FontWeight.Bold, 1.4f))
+        }
+
+        // the widget itself: one element that glides from the poster to the header
+        if (kind != null) {
+            Box(
+                Modifier
+                    .offset(x = xC.dp, y = yC.dp)
+                    .size(wC.dp, hC.dp)
+                    .graphicsLayer {
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        val e = ctl?.fraction ?: 0f
+                        val s = lerp(1f, sD, e)
+                        scaleX = s
+                        scaleY = s
+                        translationX = (xD - xC).dp.toPx() * e
+                        translationY = (yD - yC).dp.toPx() * e
+                    },
+            ) { WidgetImage(kind, Modifier.fillMaxSize(), radius = 26.dp) }
+        }
+
+        // the header that the title folds into when the sheet is open
+        if (showSmall) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = (2f * openFlag() - 1f).coerceIn(0f, 1f) }) {
+                Row(
+                    Modifier.padding(top = (status + 8f).dp, start = 14.dp).height(titleRowH.dp).fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(44.dp).clip(CircleShape).clickable { onBack() },
+                        contentAlignment = Alignment.Center,
+                    ) { PosterArrow(26f, tint.accent) }
+                    Text(
+                        title.orEmpty(), style = posterStyle(40f, tint.ink, 108f), maxLines = 1, softWrap = false,
+                        modifier = Modifier.padding(start = 6.dp, end = 14.dp),
+                    )
                 }
-                if (kinds.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    kinds.forEachIndexed { i, k -> MiniChip(k.short, i == sel) { sel = i } }
+                if (kind != null) {
+                    Column(
+                        Modifier.offset(x = 20.dp, y = yD.dp).width((xD - 20f - 10f).coerceAtLeast(40f).dp).height(widgetRowH.dp),
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        if (kinds.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            kinds.forEachIndexed { i, k -> StageChip(k.short, i == sel, tint) { sel = i } }
+                        }
+                        if (spec.isNotEmpty()) {
+                            if (kinds.size > 1) Spacer(Modifier.height(8.dp))
+                            Text(
+                                spec.joinToString("   ") { it.value + (it.unit ?: "") },
+                                style = wMono(12, tint.ink, FontWeight.Bold, 0.6f), maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
         }

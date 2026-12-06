@@ -108,6 +108,26 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 import kotlinx.coroutines.CancellationException
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.util.lerp
+import androidx.compose.ui.layout.layout
+import androidx.compose.runtime.Immutable
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 // ==========================================================
 // TYPE STYLES (all read the palette, so they follow light, dark and Material You)
@@ -309,19 +329,97 @@ fun HoursScale(hourNow: Int, modifier: Modifier = Modifier) {
 // bar, predictive back shrinks and rounds the whole page. The back button is WDGTS's own: a mono pill (the HUD's
 // action-pill language) floating bottom-left where the thumb is.
 // ==========================================================
-/** 0 to 1 as a settings list scrolls: how far the title above a pinned preview has folded away. Read in layout only. */
-val LocalStageCollapse = staticCompositionLocalOf<() -> Float> { { 0f } }
+// ==========================================================
+// SCREEN FRAME: the poster and the settings sheet
+// Every detail screen is a poster (a soft gradient in its widget's own hue, the widget at real size, a huge light
+// title bottom-anchored) with its settings in a sheet underneath. Pull the title up and the sheet rises over the poster;
+// the title and widget fold up into a header on top while the settings scroll below, so a setting and its effect are
+// on screen together. Pull the sheet down, or press back, and the poster comes back.
+// ==========================================================
+
+/** The two colours a screen's atmosphere runs between, an accent for the arrow, and the ink that reads on them. */
+@Immutable
+class WTint(val top: Color, val bottom: Color, val accent: Color, val ink: Color, val soft: Color)
+
+/** A tint from a hue: a muted mid-tone at the top easing to near-white (or near-black) at the bottom. */
+fun tintFor(hue: Float, dark: Boolean): WTint =
+    if (!dark) WTint(
+        top = Color.hsl(hue, 0.24f, 0.55f), bottom = Color.hsl(hue, 0.05f, 0.95f), accent = Color.hsl(hue, 0.38f, 0.40f),
+        ink = Color(0xFF0A0A0A), soft = Color(0xFF4A4F52),
+    ) else WTint(
+        top = Color.hsl(hue, 0.30f, 0.22f), bottom = Color.hsl(hue, 0.10f, 0.06f), accent = Color.hsl(hue, 0.45f, 0.64f),
+        ink = Color(0xFFF2F2EE), soft = Color(0xFFA6ABAE),
+    )
+
+/** Each widget has its own hue; the app's own screens share a quiet blue. */
+fun hueFor(title: String?): Float = when (title?.lowercase()) {
+    "panchang" -> 195f
+    "streaks" -> 28f
+    "countdown" -> 255f
+    "sports" -> 140f
+    "music" -> 322f
+    "study" -> 352f
+    "wikipedia" -> 215f
+    "breathe" -> 168f
+    "hud", "complications", "test", "chips", "ranking", "remote" -> 218f
+    "home" -> 212f
+    else -> 232f
+}
+
+/** Where the settings sheet is: 0 closed (the poster shows), 1 open (the sheet covers all but the docked header). */
+class SheetControl(private val anim: Animatable<Float, AnimationVector1D>, private val scope: CoroutineScope) {
+    val fraction: Float get() = anim.value
+
+    /** Screen height in px, set by the frame. */
+    var screenPx by mutableFloatStateOf(1f)
+
+    /** Where the open sheet's top edge sits (just under the docked header), set by the poster. */
+    var dockPx by mutableFloatStateOf(0f)
+
+    private val travel: Float get() = (screenPx - dockPx).coerceAtLeast(1f)
+
+    /** A drag of [dy] px (up is negative) moves the sheet with the finger. */
+    fun dragBy(dy: Float) {
+        scope.launch { anim.snapTo((anim.value - dy / travel).coerceIn(0f, 1f)) }
+    }
+
+    /** On release: a flick decides, otherwise whichever end is nearer. */
+    fun settle(velocity: Float) {
+        val target = when {
+            velocity < -600f -> 1f
+            velocity > 600f -> 0f
+            else -> if (anim.value > 0.5f) 1f else 0f
+        }
+        scope.launch { anim.animateTo(target, spring(dampingRatio = 0.88f, stiffness = 380f)) }
+    }
+
+    fun open() = settle(-2000f)
+    fun close() = settle(2000f)
+}
+
+val LocalSheet = compositionLocalOf<SheetControl?> { null }
+
+/** What the poster's back arrow does. */
+val LocalOnBack = staticCompositionLocalOf<() -> Unit> { {} }
 
 @Composable
-fun WSubFrame(onBack: () -> Unit, pinned: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+fun WSubFrame(
+    onBack: () -> Unit,
+    pinned: (@Composable () -> Unit)? = null,
+    /** Screens with no widget to show start with the sheet already open; the poster is one pull down away. */
+    startOpen: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val p = LocalW.current
-    val view = LocalView.current
     var gesture by remember { mutableFloatStateOf(0f) }
     var fromRight by remember { mutableStateOf(false) }
     val g by animateFloatAsState(gesture, spring(stiffness = Spring.StiffnessHigh), label = "predictiveBack")
+
+    val scope = rememberCoroutineScope()
+    val anim = remember { Animatable(if (startOpen) 1f else 0f) }
+    val control = remember { SheetControl(anim, scope) }
     val scroll = rememberScrollState()
-    val dens = LocalDensity.current.density
-    val collapse = remember(scroll, dens) { { (scroll.value / (110f * dens)).coerceIn(0f, 1f) } }
+    val sheetOpen by remember { derivedStateOf { anim.value > 0.5f } }
 
     PredictiveBackHandler { events ->
         try {
@@ -335,8 +433,35 @@ fun WSubFrame(onBack: () -> Unit, pinned: (@Composable () -> Unit)? = null, cont
             throw c
         }
     }
+    // Registered after the one above, so while the sheet is open (and the poster is behind it) back closes the sheet first.
+    PredictiveBackHandler(enabled = sheetOpen && !startOpen) { events ->
+        try {
+            events.collect { }
+            control.close()
+        } catch (c: CancellationException) {
+            throw c
+        }
+    }
 
-    Box(
+    // The sheet's list and the sheet's position share one finger: pulling up opens the sheet before the list scrolls,
+    // and pulling down while the list is at its top closes the sheet.
+    val connection = remember(control, scroll) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                val dy = available.y
+                if (dy < 0f && control.fraction < 1f) { control.dragBy(dy); return Offset(0f, dy) }
+                if (dy > 0f && scroll.value == 0 && control.fraction > 0f) { control.dragBy(dy); return Offset(0f, dy) }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (control.fraction > 0.001f && control.fraction < 0.999f) { control.settle(available.y); return available }
+                return Velocity.Zero
+            }
+        }
+    }
+
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .graphicsLayer {
@@ -349,49 +474,52 @@ fun WSubFrame(onBack: () -> Unit, pinned: (@Composable () -> Unit)? = null, cont
             }
             .background(p.paper),
     ) {
+        val screenPx = constraints.maxHeight.toFloat()
+        SideEffect { control.screenPx = screenPx }
         val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            // The preview stays put while everything under it scrolls, so a setting and its effect are on screen together.
-            if (pinned != null) Box(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 4.dp)) {
-                CompositionLocalProvider(LocalStageCollapse provides collapse) { pinned() }
-            }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                Column(
-                    Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Spacer(Modifier.height(if (pinned != null) 8.dp else 12.dp))
-                    content()
-                    // room to keep scrolling while the title above the pinned preview folds away
-                    Spacer(Modifier.height(bottom + 110.dp + if (pinned != null) 160.dp else 0.dp))
-                }
-                Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(18.dp).background(Brush.verticalGradient(listOf(p.paper, Color.Transparent))))
-            }
-        }
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(bottom + 100.dp).background(Brush.verticalGradient(listOf(Color.Transparent, p.paper))))
+        val stage: @Composable () -> Unit = pinned ?: { PreviewStage(emptyList(), title = "") }
 
-        val source = remember { MutableInteractionSource() }
-        val t = pressMorph(source)
-        Row(
-            Modifier
-                .align(Alignment.BottomStart)
-                .navigationBarsPadding()
-                .padding(start = 18.dp, bottom = 16.dp)
-                .height(52.dp)
-                .clip(RoundedCornerShape(26.dp))
-                .background(p.ink)
-                .clickable(interactionSource = source, indication = null) { view.tick(); onBack() }
-                .padding(horizontal = 22.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Canvas(Modifier.size(width = 18.dp, height = 12.dp).offset(x = (-3 * t).dp)) {
-                val w = size.width; val h = size.height
-                drawLine(p.paper, Offset(w, h / 2), Offset(1f, h / 2), strokeWidth = 4f, cap = StrokeCap.Round)
-                drawLine(p.paper, Offset(h / 2 + 1f, 1f), Offset(1f, h / 2), strokeWidth = 4f, cap = StrokeCap.Round)
-                drawLine(p.paper, Offset(h / 2 + 1f, h - 1f), Offset(1f, h / 2), strokeWidth = 4f, cap = StrokeCap.Round)
+        CompositionLocalProvider(LocalSheet provides control, LocalOnBack provides onBack) {
+            // the poster
+            Box(Modifier.fillMaxSize()) { stage() }
+
+            // the sheet
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .layout { m, c ->
+                        val h = (control.screenPx - control.dockPx).coerceAtLeast(0f).roundToInt()
+                        val pl = m.measure(Constraints.fixed(c.maxWidth, h))
+                        layout(c.maxWidth, h) { pl.place(0, 0) }
+                    }
+                    .graphicsLayer { translationY = lerp(control.screenPx, control.dockPx, anim.value) }
+                    .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
+                    .background(p.paper)
+                    .nestedScroll(connection),
+            ) {
+                // the grab handle: drag it, or tap it to close
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(34.dp)
+                        .draggable(
+                            orientation = Orientation.Vertical,
+                            state = rememberDraggableState { control.dragBy(it) },
+                            onDragStopped = { control.settle(it) },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) { Box(Modifier.size(width = 40.dp, height = 4.dp).clip(CircleShape).background(p.outline)) }
+
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        content()
+                        Spacer(Modifier.height(bottom + 40.dp))
+                    }
+                }
             }
-            Text("BACK", style = wMono(13, p.paper, FontWeight.Bold, 2f))
         }
     }
 }
@@ -418,7 +546,7 @@ fun FitWidthText(text: String, size: Int, color: Color, modifier: Modifier = Mod
 }
 
 /** Where a long title breaks. Set by hand where the automatic middle would cut it badly. */
-private val TitleBreaks = mapOf("PANCHANG" to 3, "WIKIPEDIA" to 4, "COMPLICATIONS" to 6, "WIDGETS" to 3, "COUNTDOWN" to 5)
+internal val TitleBreaks = mapOf("PANCHANG" to 3, "WIKIPEDIA" to 4, "COMPLICATIONS" to 6, "WIDGETS" to 3, "COUNTDOWN" to 5)
 
 /**
  * The big screen title, 72sp on every screen. A long word is broken across two lines mid-word, like a poster,

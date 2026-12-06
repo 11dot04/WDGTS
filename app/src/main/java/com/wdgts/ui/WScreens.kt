@@ -411,8 +411,7 @@ private fun HudTestScreen(onBack: () -> Unit) {
 private fun HudRemoteScreen(onBack: () -> Unit) {
     val c = LocalContext.current
     fun refresh() { HudRemoteWidget().refreshAll(c.applicationContext) }
-    WSubFrame(onBack) {
-        WTitle("Remote")
+    WSubFrame(onBack, pinned = { PreviewStage(emptyList(), title = "Remote") }, startOpen = true) {
         WCaption("Buttons for the HUD remote widget. Resize the widget and the grid follows; what a button does shows on the HUD. Every button is also a Quick Settings tile: add it from the panel's edit screen.")
         for (t in HudTools.ALL) {
             var on by remember { mutableStateOf(HudTools.enabled(c, t.id)) }
@@ -907,8 +906,7 @@ private fun WikiScreen(onBack: () -> Unit) {
 @Composable
 private fun GalleryScreen(onBack: () -> Unit) {
     val c = LocalContext.current
-    WSubFrame(onBack) {
-        WTitle("Widgets")
+    WSubFrame(onBack, pinned = { PreviewStage(emptyList(), title = "Widgets") }, startOpen = true) {
         WCaption("${Kinds.all.size} widgets · each preview is the real thing")
         Kinds.all.forEach { kind -> WidgetCard(kind) { pinWidget(c, kind) } }
     }
@@ -1005,8 +1003,7 @@ fun AccessBlocks(ssTick: Int) {
 @Composable
 private fun ConnectionsScreen(ssTick: Int, onBack: () -> Unit) {
     val c = LocalContext.current
-    WSubFrame(onBack) {
-        WTitle("Access")
+    WSubFrame(onBack, pinned = { PreviewStage(emptyList(), title = "Access") }, startOpen = true) {
         WCaption("What the HUD and music widgets are allowed to read")
         AccessBlocks(ssTick)
         WBlock(
@@ -1029,14 +1026,10 @@ private fun LookScreen(onBack: () -> Unit) {
     val appearance = listOf("system", "light", "dark")
     val themes = listOf("flow", "brick")
 
-    WSubFrame(onBack) {
-        WTitle("Look")
+    WSubFrame(onBack, pinned = { PreviewStage(emptyList(), title = "Look") }, startOpen = true) {
         WCaption("This app only; the widgets have their own settings")
-        WPlate("Theme", "Flow is black with filled pills. Brick is paper with outlines.", count = 2) {
-            WChips(listOf("Flow", "Brick"), themes.indexOf(UiPrefs.theme).coerceAtLeast(0)) { UiPrefs.setTheme(c, themes[it]) }
-        }
-        WPlate("Appearance", "Theme keeps the theme's own side. Or force one.", count = 3) {
-            WChips(listOf("Theme", "Light", "Dark"), appearance.indexOf(UiPrefs.appearance).coerceAtLeast(0)) {
+        WPlate("Appearance", "Follow the phone, or force one side.", count = 3) {
+            WChips(listOf("System", "Light", "Dark"), appearance.indexOf(UiPrefs.appearance).coerceAtLeast(0)) {
                 UiPrefs.setAppearance(c, appearance[it])
             }
         }

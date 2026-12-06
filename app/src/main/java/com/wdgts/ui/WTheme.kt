@@ -150,9 +150,9 @@ fun WdgtsTheme(content: @Composable () -> Unit) {
     val ctx = LocalContext.current
     UiPrefs.load(ctx)
     val systemDark = isSystemInDarkTheme()
-    val brick = UiPrefs.theme == "brick"
-    // "System" now means "the theme's own side": Flow is black-first, Brick is paper-first.
-    val dark = when (UiPrefs.appearance) { "light" -> false; "dark" -> true; else -> !brick }
+    // One look now: soft filled shapes on a tinted atmosphere. (The old Brick outline theme is no longer offered.)
+    val brick = false
+    val dark = when (UiPrefs.appearance) { "light" -> false; "dark" -> true; else -> systemDark }
     val you = UiPrefs.materialYou
     val palette = remember(dark, brick, you) { if (you) dynamicPalette(ctx, dark, brick) else fixedPalette(dark, brick) }
 
@@ -194,6 +194,13 @@ object WFonts {
     fun display(c: Context, wdth: Float = 118f): FontFamily = variable(
         c, "display|$wdth", "fonts/display.ttf", 900,
         FontVariation.weight(900), FontVariation.width(wdth),
+        FontVariation.Setting("ROND", 0f), FontVariation.Setting("opsz", 72f),
+    )
+
+    /** The big light titles on the poster of each screen. Light, wide, sharp. */
+    fun poster(c: Context, wdth: Float = 112f): FontFamily = variable(
+        c, "poster|$wdth", "fonts/display.ttf", 300,
+        FontVariation.weight(300), FontVariation.width(wdth),
         FontVariation.Setting("ROND", 0f), FontVariation.Setting("opsz", 72f),
     )
 

@@ -56,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -104,7 +105,8 @@ fun WHome(go: (Screen, Offset) -> Unit) {
     val granted = (if (listenerOn) 1 else 0) + (if (calendarOn) 1 else 0)
     val daysLeft = (Prefs.cdEnd(c) - today.toEpochDay()).coerceAtLeast(0)
 
-    Box(Modifier.fillMaxSize().background(p.paper)) {
+    val tint = remember(p.dark) { tintFor(hueFor("home"), p.dark) }
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to tint.top, 0.7f to tint.bottom, 1f to tint.bottom))) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding().padding(horizontal = 18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -123,7 +125,7 @@ fun WHome(go: (Screen, Offset) -> Unit) {
                     }
                 }
             }
-            Text("WK ${today.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)} · $zone", style = wMono(11, p.soft, FontWeight.Medium, 1.4f))
+            Text("WK ${today.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)} · $zone", style = wMono(11, tint.ink.copy(alpha = 0.7f), FontWeight.Medium, 1.4f))
 
             // ---- the HUD, live
             Spacer(Modifier.height(6.dp))
