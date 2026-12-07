@@ -55,6 +55,10 @@ object HudPrefs {
     fun materialYou(c: Context) = sp(c).getBoolean("material_you", false)
     fun setMaterialYou(c: Context, on: Boolean) = sp(c).edit().putBoolean("material_you", on).apply()
 
+    /** The HUD's text colour: 0 follows the wallpaper (dark text on a light one), 1 always light, 2 always dark. */
+    fun ink(c: Context) = sp(c).getInt("hud_ink", 0)
+    fun setInk(c: Context, v: Int) = sp(c).edit().putInt("hud_ink", v).apply()
+
     /** Scale the HUD's text up so it fills the widget's width / height (up to 1.5 x the base size). */
     fun fill(c: Context) = sp(c).getBoolean("hud_fill", true)
     fun setFill(c: Context, on: Boolean) = sp(c).edit().putBoolean("hud_fill", on).apply()

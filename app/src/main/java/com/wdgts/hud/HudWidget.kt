@@ -112,7 +112,7 @@ class HudWidget : ImageWidget() {
         HudPrefs.syncGeometry(ctx, h)
         val p = Palette.of(ctx)
         if (CARD) drawColor(p.surface)
-        val ink = if (CARD) p.onSurface else Color.WHITE
+        val ink = if (CARD) p.onSurface else (HudInk.override.get() ?: HudInk.resolve(ctx))
         val content = HudComposer.compose(ctx, HudSizing.of(w, h).bodyLines)
         renderer(ctx).draw(this, w, h, content, HudColors(ink, if (HudPrefs.materialYou(ctx)) ctx.getColor(android.R.color.system_accent1_200) else null, HudPrefs.fill(ctx)), iconPainter(ctx))
         if (HudPrefs.showBounds(ctx)) {
@@ -220,6 +220,12 @@ class HudWidget : ImageWidget() {
     companion object {
         const val ACTION_TICK = "com.wdgts.HUD_TICK"
         private const val SPANS = 5
+
+        /** The HUD as the app's previews draw it, in [ink] (null: as the wallpaper decides, like the real widget). */
+        fun previewInk(c: Context, w: Int, h: Int, ink: Int?): Bitmap {
+            HudInk.override.set(ink)
+            try { return HudWidget().preview(c, w, h) } finally { HudInk.override.remove() }
+        }
 
         /** true = draw the palette surface behind the text; false = transparent, white ink (the Nothing look). */
         private const val CARD = false
