@@ -164,6 +164,7 @@ private fun HudScreen(onBack: () -> Unit, go: (Screen) -> Unit) {
     var dropArtist by remember { mutableStateOf(HudPrefs.dropArtistFirst(c)) }
     var fill by remember { mutableStateOf(HudPrefs.fill(c)) }
     var you by remember { mutableStateOf(HudPrefs.materialYou(c)) }
+    var ink by remember { mutableIntStateOf(HudPrefs.ink(c)) }
     var source by remember { mutableIntStateOf(HudPrefs.source(c)) }
     var edge by remember { mutableIntStateOf(HudPrefs.edge(c)) }
     var streakMarks by remember { mutableIntStateOf(HudPrefs.streakMarks(c)) }
@@ -228,6 +229,9 @@ private fun HudScreen(onBack: () -> Unit, go: (Screen) -> Unit) {
                 WItem("Material You accents", "On the date numeral, the weather bubble and the action pills.", you, { you = it; HudPrefs.setMaterialYou(c, it); refresh() }),
             ),
         )
+        WCard("Text colour", "Auto asks the system whether your wallpaper is light and writes in dark text if so, light text if not. Or fix it.", on = null) {
+            WChips(listOf("Auto", "Light", "Dark"), ink) { ink = it; HudPrefs.setInk(c, it); refresh() }
+        }
 
         WLabel("Now playing")
         WCard("Music line", "One line when it fits, otherwise the artist goes under the title.", on = null) {

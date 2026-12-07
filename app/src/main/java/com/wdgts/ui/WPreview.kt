@@ -103,6 +103,13 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.util.lerp
+import com.wdgts.hud.HudInk
+import com.wdgts.hud.HudPrefs
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.graphics.drawscope.DrawScope
 
 // ==========================================================
 // LIVE PREVIEWS
@@ -129,13 +136,21 @@ class WidgetKind(
     /** The size to draw at, in dp (what a launcher usually gives that many cells). */
     val wDp: Int,
     val hDp: Int,
+    /** For a widget that writes straight on the wallpaper (the HUD): draws it in the given ink (null = its own choice). */
+    val drawInk: ((Context, Int, Int, Int?) -> Bitmap)? = null,
     val draw: (Context, Int, Int) -> Bitmap,
 ) {
     val ratio: Float get() = wDp.toFloat() / hDp
 }
 
 object Kinds {
-    val Hud = WidgetKind("hud", "HUD", "HUD", "5×2", HudWidget::class.java, 350, 150) { c, w, h -> HudWidget().preview(c, w, h) }
+    val Hud = WidgetKind(
+        "hud", "HUD", "HUD", "5×2", HudWidget::class.java, 350, 150,
+        // the app shows it against its own background, so it writes in the ink that reads on that, unless the setting fixes one
+        drawInk = { c, w, h, ink ->
+            HudWidget.previewInk(c, w, h, when (HudPrefs.ink(c)) { HudInk.ALWAYS_LIGHT -> HudInk.LIGHT; HudInk.ALWAYS_DARK -> HudInk.DARK; else -> ink })
+        },
+    ) { c, w, h -> HudWidget().preview(c, w, h) }
     val Tithi = WidgetKind("tithi", "Panchang", "TITHI", "2×2", TithiWidget::class.java, 156, 156) { c, w, h -> TithiWidget.preview(c, w, h) }
     val Streaks = WidgetKind("streaks", "Streaks", "STREAKS", "3×3", StreaksWidget::class.java, 240, 240) { c, w, h -> StreaksWidget.preview(c, w, h) }
     val Kanji = WidgetKind("kanji", "Kanji", "KANJI", "2×2", KanjiWidget::class.java, 156, 156) { c, w, h -> KanjiWidget.preview(c, w, h) }
@@ -161,28 +176,47 @@ object Kinds {
 
 /** The widget's picture, scaled to fit the space it is given (keeps the widget's own proportions). */
 @Composable
-fun WidgetImage(kind: WidgetKind, modifier: Modifier = Modifier, radius: Dp = 24.dp, plain: Boolean = false) {
+fun WidgetImage(
+    kind: WidgetKind,
+    modifier: Modifier = Modifier,
+    radius: Dp = 24.dp,
+    /** No backdrop box behind it: only the widget's own shape is drawn (still rounded, so a square card has soft corners). */
+    plain: Boolean = false,
+    /** For a widget that writes on the wallpaper (the HUD): the ink to draw it in. Null picks the one that reads on the backdrop. */
+    ink: Int? = null,
+    /** Draw it at this size in dp instead of the kind's own, and show it at exactly that size (no scaling). */
+    drawDp: Pair<Float, Float>? = null,
+) {
     val c = LocalContext.current
     val density = LocalDensity.current.density
     // Widgets are drawn for a wallpaper and follow the phone's light or dark, not the app's: the backdrop does the same.
     val sysDark = (c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     val back = if (sysDark) Color(0xFF0C0C0C) else Color(0xFFF3F1EA)
+    val effInk: Int? = ink ?: if (kind.drawInk != null) (if (back.luminance() > 0.5f) HudInk.DARK else HudInk.LIGHT) else null
+    val dw = drawDp?.first ?: kind.wDp.toFloat()
+    val dh = drawDp?.second ?: kind.hDp.toFloat()
     var bmp by remember(kind.id) { mutableStateOf<ImageBitmap?>(null) }
     val tick = Preview.tick
-    LaunchedEffect(kind.id, tick) {
+    LaunchedEffect(kind.id, tick, effInk, dw, dh) {
         // The widget itself is redrawn first; wait a moment so the picture agrees with it.
         if (bmp != null) delay(300)
-        val w = (kind.wDp * density).toInt()
-        val h = (kind.hDp * density).toInt()
-        val b = withContext(Dispatchers.Default) { runCatching { kind.draw(c.applicationContext, w, h).asImageBitmap() }.getOrNull() }
+        val w = (dw * density).toInt()
+        val h = (dh * density).toInt()
+        val app = c.applicationContext
+        val b = withContext(Dispatchers.Default) {
+            runCatching {
+                val di = kind.drawInk
+                (if (effInk != null && di != null) di(app, w, h, effInk) else kind.draw(app, w, h)).asImageBitmap()
+            }.getOrNull()
+        }
         if (b != null) bmp = b
     }
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
-        val r = kind.ratio
+        val r = dw / dh
         val fitW = if (maxWidth / maxHeight > r) maxHeight * r else maxWidth
         val fitH = fitW / r
-        // plain: no backdrop and no clip, so only the widget's own shape is drawn (a round widget is round)
-        Box(if (plain) Modifier.size(fitW, fitH) else Modifier.size(fitW, fitH).clip(RoundedCornerShape(radius)).background(back)) {
+        val shape = RoundedCornerShape(radius)
+        Box(if (plain) Modifier.size(fitW, fitH).clip(shape) else Modifier.size(fitW, fitH).clip(shape).background(back)) {
             val shown = bmp
             if (shown != null) Image(shown, kind.label, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
         }
@@ -239,16 +273,22 @@ private fun MiniChip(text: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 /** Every poster title is set at this width axis, so the type looks the same on every screen; only its size changes. */
-private const val POSTER_WDTH = 100f
+internal const val POSTER_WDTH = 100f
 
 /** The back arrow plus the gap after it, as a fraction of the title's font size. */
-private const val ARROW_EM = 0.46f
+internal const val ARROW_EM = 0.46f
+
+/** The distance between two lines of a title (baseline to baseline), as a fraction of the font size. Tight, like the mock. */
+internal const val POSTER_LEAD = 0.86f
+
+/** The room below the last baseline, as a fraction of the font size: a descender bleeds a little off the screen. */
+internal const val POSTER_DESC = 0.14f
 
 /** One line of a poster title; the arrow, when it has one, is set before the text (and takes the place of an indent). */
-private class PosterLine(val text: String, val arrow: Boolean = false)
+internal class PosterLine(val text: String, val arrow: Boolean = false)
 
 /** The lines of a title, and the line the widget sits beside (null: it sits over the title's corner or above it). */
-private class PosterPlan(val lines: List<PosterLine>, val widgetLine: Int? = null)
+internal class PosterPlan(val lines: List<PosterLine>, val widgetLine: Int? = null)
 
 /** Splits a title into the one or two lines it is set on, breaking a long word mid-word like a poster. */
 private fun posterLines(text: String): List<String> {
@@ -258,42 +298,38 @@ private fun posterLines(text: String): List<String> {
     return if (at == null) listOf(text) else listOf(text.take(at), text.drop(at))
 }
 
-private fun posterPlan(title: String): PosterPlan {
+internal fun posterPlan(title: String, arrow: Boolean = true): PosterPlan {
     // The HUD is written out in full, "Heads-Up Display": the arrow stands in for the indent on the first line, "Up" is
     // flush left with the widget beside it, and "Display" runs the full width.
     if (title.equals("HUD", ignoreCase = true)) {
-        return PosterPlan(listOf(PosterLine("Heads-", arrow = true), PosterLine("Up"), PosterLine("Display")), widgetLine = 1)
+        return PosterPlan(listOf(PosterLine("Heads-", arrow = arrow), PosterLine("Up"), PosterLine("Display")), widgetLine = 1)
     }
     val parts = posterLines(title)
-    return PosterPlan(parts.mapIndexed { i, t -> PosterLine(t, arrow = i == parts.lastIndex) })
+    return PosterPlan(parts.mapIndexed { i, t -> PosterLine(t, arrow = arrow && i == parts.lastIndex) })
 }
 
-/** The poster type: light, tight, one width. */
-@Composable
-private fun posterStyle(sizeDp: Float, color: Color): TextStyle {
-    val c = LocalContext.current
-    val d = LocalDensity.current
-    return TextStyle(
-        fontFamily = WFonts.poster(c, POSTER_WDTH), fontWeight = FontWeight.Light,
-        fontSize = with(d) { sizeDp.dp.toSp() }, lineHeight = with(d) { (sizeDp * 0.9f).dp.toSp() },
-        letterSpacing = with(d) { (-0.02f * sizeDp).dp.toSp() }, color = color,
-    )
-}
+/** What the poster layout needs to know about the type: how wide a piece of text is, and how tall a capital is. */
+internal class PosterMetrics(val widthOf: (String, Float) -> Float, val capRatio: Float)
 
-/** Measures how wide (in dp) a piece of poster text is at a given size. */
 @Composable
-private fun rememberPosterWidth(): (String, Float) -> Float {
+internal fun rememberPosterMetrics(): PosterMetrics {
     val measurer = rememberTextMeasurer()
     val d = LocalDensity.current
     val c = LocalContext.current
     return remember(measurer, d, c) {
-        { text: String, size: Float ->
-            val style = TextStyle(
-                fontFamily = WFonts.poster(c, POSTER_WDTH), fontWeight = FontWeight.Light,
-                fontSize = with(d) { size.dp.toSp() }, letterSpacing = with(d) { (-0.02f * size).dp.toSp() },
-            )
-            with(d) { measurer.measure(AnnotatedString(text), style = style, softWrap = false, maxLines = 1).size.width.toDp().value }
+        fun style(size: Float) = TextStyle(
+            fontFamily = WFonts.poster(c, POSTER_WDTH), fontWeight = FontWeight.Light,
+            fontSize = with(d) { size.dp.toSp() }, letterSpacing = with(d) { (-0.02f * size).dp.toSp() },
+        )
+        val widthOf = { text: String, size: Float ->
+            with(d) { measurer.measure(AnnotatedString(text), style(size), softWrap = false, maxLines = 1).size.width.toDp().value }
         }
+        // the capital H, measured from its outline, so the layout knows where a line's cap-height sits above its baseline
+        val cap = runCatching {
+            val b = measurer.measure(AnnotatedString("H"), style(100f), softWrap = false, maxLines = 1).getPathForRange(0, 1).getBounds()
+            with(d) { b.height.toDp().value } / 100f
+        }.getOrDefault(0.72f)
+        PosterMetrics(widthOf, cap.coerceIn(0.5f, 0.9f))
     }
 }
 
@@ -301,7 +337,7 @@ private fun rememberPosterWidth(): (String, Float) -> Float {
  * The font size for a title: the one at which its longest piece just overflows the screen. "Just" means the last letter
  * may run off by up to 40% of its own width, so a letter is never lost, and the arrow's room is taken into account.
  */
-private fun fitPosterSize(plan: PosterPlan, widthDp: Float, widthOf: (String, Float) -> Float): Float {
+internal fun fitPosterSize(plan: PosterPlan, widthDp: Float, widthOf: (String, Float) -> Float): Float {
     val ref = 100f
     var best = Float.MAX_VALUE
     for (line in plan.lines) {
@@ -314,43 +350,84 @@ private fun fitPosterSize(plan: PosterPlan, widthDp: Float, widthOf: (String, Fl
     return if (best == Float.MAX_VALUE) 120f else best.coerceIn(84f, 200f)
 }
 
-/** The back arrow: a thick shaft and a curved head, the accent colour. [sizeDp] is its width and height. */
-@Composable
-private fun PosterArrow(sizeDp: Float, color: Color, modifier: Modifier = Modifier) {
-    Canvas(modifier.size(sizeDp.dp)) {
-        val w = size.width
-        val h = size.height
-        val sw = h * 0.15f
-        drawLine(color, Offset(w * 0.98f, h / 2), Offset(w * 0.04f, h / 2), strokeWidth = sw, cap = StrokeCap.Round)
-        val head = Path().apply {
-            moveTo(w * 0.52f, h * 0.06f)
-            quadraticTo(w * 0.46f, h * 0.38f, w * 0.04f, h / 2)
-            quadraticTo(w * 0.46f, h * 0.62f, w * 0.52f, h * 0.94f)
-        }
-        drawPath(head, color, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
+/** The height of the title's box (dp): from the top of the first line's capitals to the bottom of the bleed. */
+internal fun posterBoxHeight(plan: PosterPlan, size: Float, m: PosterMetrics): Float =
+    if (plan.lines.isEmpty()) 0f else m.capRatio * size + (plan.lines.size - 1) * size * POSTER_LEAD + size * POSTER_DESC
+
+/** The poster type, drawn with the text engine at exact baselines, so the spacing is the same on every screen. */
+private fun DrawScope.drawPosterArrow(origin: Offset, a: Float, color: Color) {
+    val sw = a * 0.15f
+    drawLine(color, Offset(origin.x + a * 0.98f, origin.y + a / 2f), Offset(origin.x + a * 0.04f, origin.y + a / 2f), strokeWidth = sw, cap = StrokeCap.Round)
+    val head = Path().apply {
+        moveTo(origin.x + a * 0.52f, origin.y + a * 0.06f)
+        quadraticTo(origin.x + a * 0.46f, origin.y + a * 0.38f, origin.x + a * 0.04f, origin.y + a / 2f)
+        quadraticTo(origin.x + a * 0.46f, origin.y + a * 0.62f, origin.x + a * 0.52f, origin.y + a * 0.94f)
     }
+    drawPath(head, color, style = Stroke(sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
 
-/** The huge title, set at [size]: its lines left-aligned, bleeding a little off the right edge. */
+/** The small back arrow of the docked header. */
 @Composable
-private fun PosterTitle(plan: PosterPlan, size: Float, ink: Color, accent: Color, onBack: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth().clipToBounds()) {
-        plan.lines.forEach { line ->
-            Row(Modifier.offset(x = (-size * 0.035f).dp), verticalAlignment = Alignment.CenterVertically) {
+private fun PosterArrow(sizeDp: Float, color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(sizeDp.dp)) { drawPosterArrow(Offset.Zero, size.width, color) }
+}
+
+/**
+ * The huge title, set at [size]: its lines left-aligned, bleeding a little off the right edge. Drawn on a canvas at exact
+ * baselines (a line's pitch is [POSTER_LEAD] of the size), with the back arrow before any line that has one. The box is as
+ * tall as [posterBoxHeight]; put it at the bottom of the screen.
+ */
+@Composable
+internal fun PosterTitle(plan: PosterPlan, fontDp: Float, m: PosterMetrics, ink: Color, accent: Color, onBack: () -> Unit, modifier: Modifier = Modifier) {
+    val measurer = rememberTextMeasurer()
+    val d = LocalDensity.current
+    val c = LocalContext.current
+    val pitch = fontDp * POSTER_LEAD
+    val capH = m.capRatio * fontDp
+    val style = remember(fontDp, ink) {
+        TextStyle(
+            fontFamily = WFonts.poster(c, POSTER_WDTH), fontWeight = FontWeight.Light,
+            fontSize = with(d) { fontDp.dp.toSp() }, letterSpacing = with(d) { (-0.02f * fontDp).dp.toSp() }, color = ink,
+        )
+    }
+    val layouts = remember(plan, style) { plan.lines.map { measurer.measure(AnnotatedString(it.text), style, softWrap = false, maxLines = 1) } }
+    val label = plan.lines.joinToString("") { it.text }
+    Box(modifier.fillMaxWidth().height(posterBoxHeight(plan, fontDp, m).dp).semantics { contentDescription = label }) {
+        Canvas(Modifier.fillMaxSize()) {
+            plan.lines.forEachIndexed { i, line ->
+                val baseline = (capH + i * pitch) * density
+                val x0 = (-fontDp * 0.035f + (if (line.arrow) fontDp * ARROW_EM else 0f)) * density
+                drawText(layouts[i], topLeft = Offset(x0, baseline - layouts[i].firstBaseline))
                 if (line.arrow) {
-                    Box(
-                        Modifier.padding(start = (size * 0.05f).dp).size(width = (size * ARROW_EM).dp, height = (size * 0.6f).dp)
-                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onBack() },
-                        contentAlignment = Alignment.CenterStart,
-                    ) { PosterArrow(size * 0.36f, accent) }
+                    val a = fontDp * 0.36f * density
+                    drawPosterArrow(Offset(fontDp * 0.05f * density, baseline - capH * density * 0.5f - a / 2f), a, accent)
                 }
-                Text(
-                    line.text, style = posterStyle(size, ink), maxLines = 1, softWrap = false,
-                    modifier = Modifier.wrapContentWidth(align = Alignment.Start, unbounded = true),
+            }
+        }
+        // the arrow is the way back: a generous tap target over it
+        plan.lines.forEachIndexed { i, line ->
+            if (line.arrow) {
+                Box(
+                    Modifier
+                        .offset(y = (capH + i * pitch - capH * 0.5f - 28f).dp)
+                        .size(width = (fontDp * ARROW_EM + 28f).coerceAtLeast(56f).dp, height = 56.dp)
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onBack() },
                 )
             }
         }
     }
+}
+
+/** The poster type for the small header. */
+@Composable
+private fun posterStyle(sizeDp: Float, color: Color): TextStyle {
+    val c = LocalContext.current
+    val d = LocalDensity.current
+    return TextStyle(
+        fontFamily = WFonts.poster(c, POSTER_WDTH), fontWeight = FontWeight.Light,
+        fontSize = with(d) { sizeDp.dp.toSp() }, lineHeight = with(d) { (sizeDp * 1.1f).dp.toSp() },
+        letterSpacing = with(d) { (-0.02f * sizeDp).dp.toSp() }, color = color,
+    )
 }
 
 /** A switcher chip on the poster, drawn in the poster's own ink. */
@@ -372,9 +449,10 @@ private fun StageChip(text: String, selected: Boolean, tint: WTint, onClick: () 
  * little data. Drawn full screen. Pulling it up opens the settings sheet; as the sheet opens, the title folds into a
  * header on top and the widget shrinks to sit under it.
  *
- * The title is set at the size where its longest piece just overflows the screen. A widget under about half the width
- * sits over the title's corner; a bigger one sits above the title; the HUD sits beside the "Up" of "Heads-Up Display".
- * The widget is drawn plain, with no box behind it. The numbers go in the empty space above. With several widgets on
+ * The title is set at the size where its longest piece just overflows the screen. The widget sits beside the first line
+ * with its bottom on that line's baseline, if that line is short enough that the widget hides at most a fifth of it;
+ * otherwise it sits above the title. The HUD sits beside the "Up" of "Heads-Up Display", drawn at its real size in the
+ * space there. The widget is drawn without a backdrop. The numbers go in the empty space above. With several widgets on
  * one screen, small chips switch which is shown. [height] is kept for older callers and ignored.
  */
 @Composable
@@ -393,7 +471,7 @@ fun PreviewStage(
     var sel by remember(kinds.firstOrNull()?.id) { mutableIntStateOf(0) }
     val kind = if (kinds.isEmpty()) null else kinds[sel.coerceIn(0, kinds.lastIndex)]
     val plan = remember(title) { posterPlan(title.orEmpty()) }
-    val widthOf = rememberPosterWidth()
+    val m = rememberPosterMetrics()
     val openFlag = { ctl?.fraction ?: 0f }
     val showBig by remember { derivedStateOf { openFlag() < 0.6f } }
     val showSmall by remember { derivedStateOf { openFlag() > 0.4f } }
@@ -411,33 +489,41 @@ fun PreviewStage(
         val h = maxHeight.value
         val status = WindowInsets.statusBars.asPaddingValues().calculateTopPadding().value
 
-        // the title
-        val size = remember(plan, w) { fitPosterSize(plan, w, widthOf) }
-        val lineH = size * 0.9f
-        val titleTop = h - plan.lines.size * lineH + size * 0.12f
+        // the title: its size, and where its baselines fall (dp from the top of the screen)
+        val size = remember(plan, w, m) { fitPosterSize(plan, w, m.widthOf) }
+        val pitch = size * POSTER_LEAD
+        val capH = m.capRatio * size
+        val boxH = posterBoxHeight(plan, size, m)
+        val titleTop = h - boxH // the top of the first line's capitals
+        fun baseline(i: Int) = titleTop + capH + i * pitch
 
         // the widget, as it sits on the poster (dp): where, and how big
         val natW = kind?.wDp?.toFloat() ?: 0f
         val natH = kind?.hDp?.toFloat() ?: 0f
-        val beside = plan.widgetLine != null && kind != null
-        val overCorner = !beside && kind != null && kind.ratio < 1.5f && natW <= w * 0.46f
         var wR = natW
         var hR = natH
         var xR = w - natW - 20f
-        var yR: Float
-        if (beside && kind != null) {
-            // as tall as the line of type it sits beside, and no wider than the space left of the screen edge
-            val lineTop = titleTop + plan.widgetLine!! * lineH
-            hR = lineH * 0.94f
-            wR = hR * kind.ratio
-            val textEnd = widthOf(plan.lines[plan.widgetLine].text, size) + size * 0.05f + 16f
-            xR = maxOf(textEnd, w - 20f - wR)
-            if (xR + wR > w - 12f) { wR = w - 12f - xR; hR = wR / kind.ratio }
-            yR = lineTop + (lineH - hR) / 2f
-        } else {
-            yR = if (overCorner) titleTop + lineH * 0.5f - hR else titleTop - hR - 14f
+        var yR = 0f
+        var drawDp: Pair<Float, Float>? = null
+        val lineK = plan.widgetLine
+        if (kind != null && lineK != null) {
+            // beside "Up": as tall as a line, as wide as the space to its right, and drawn at its real scale in that space
+            val line = plan.lines[lineK]
+            val lineEnd = m.widthOf(line.text, size) - size * 0.035f + (if (line.arrow) size * ARROW_EM else 0f)
+            xR = lineEnd + 14f
+            wR = (w - 12f - xR).coerceAtLeast(80f)
+            hR = pitch
+            yR = baseline(lineK) - capH / 2f - hR / 2f
+            drawDp = wR to hR
+        } else if (kind != null) {
+            val first = plan.lines.firstOrNull()
+            val firstW = if (first == null) 0f else m.widthOf(first.text, size) - size * 0.035f + (if (first.arrow) size * ARROW_EM else 0f)
+            val covered = if (firstW > xR) (firstW - xR) / firstW else 0f
+            yR = if (natW <= w * 0.46f && covered <= 0.18f) baseline(0) - natH // beside the first line, bottom on its baseline
+            else titleTop - size * 0.10f - natH - 14f                          // above the title, clear of its ascenders
         }
         yR = yR.coerceAtLeast(status + 64f)
+        val narrow = kind != null && lineK == null && natW <= w * 0.46f
 
         // where the widget goes when the sheet is open (dp): to the right, under the small title
         val titleRowH = 52f
@@ -448,12 +534,16 @@ fun PreviewStage(
         val dockDp = status + 8f + titleRowH + (if (kind != null) 8f + widgetRowH else 0f) + 12f
         SideEffect { ctl?.dockPx = with(density) { dockDp.dp.toPx() } }
 
-        // the atmosphere
+        // the atmosphere, and the ink a see-through widget (the HUD) writes in on it: dark where the gradient is light
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(0f to tint.top, 0.82f to tint.bottom, 1f to tint.bottom),
             ),
         )
+        val widgetInk: Int? = if (kind?.drawInk != null) {
+            val f = ((yR + hR / 2f) / h / 0.82f).coerceIn(0f, 1f)
+            if (androidx.compose.ui.graphics.lerp(tint.top, tint.bottom, f).luminance() > 0.45f) HudInk.DARK else HudInk.LIGHT
+        } else null
 
         // the poster
         Box(Modifier.fillMaxSize()) {
@@ -497,17 +587,17 @@ fun PreviewStage(
                         }
                     }
 
-                    // the switcher: beside a widget that sits over the corner, above one that sits over the title
-                    if (kind != null && kinds.size > 1 && !beside) {
+                    // the switcher: beside a narrow widget, above a wide one
+                    if (kind != null && kinds.size > 1 && lineK == null) {
                         FlowRow(
-                            Modifier.offset(x = 20.dp, y = (if (overCorner) yR else yR - 34f).dp).width((if (overCorner) xR - 36f else w - 40f).coerceAtLeast(60f).dp),
+                            Modifier.offset(x = 20.dp, y = (if (narrow) yR else yR - 34f).dp).width((if (narrow) xR - 36f else w - 40f).coerceAtLeast(60f).dp),
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalArrangement = Arrangement.spacedBy(5.dp),
                         ) { kinds.forEachIndexed { i, k -> StageChip(k.short, i == sel, tint) { sel = i } } }
                     }
 
                     // the title
-                    PosterTitle(plan, size, tint.ink, tint.accent, onBack, Modifier.align(Alignment.BottomStart).offset(y = (size * 0.12f).dp))
+                    if (plan.lines.isNotEmpty()) PosterTitle(plan, size, m, tint.ink, tint.accent, onBack, Modifier.align(Alignment.BottomStart))
                 }
             }
         }
@@ -527,7 +617,7 @@ fun PreviewStage(
                         translationX = (xD - xR).dp.toPx() * e
                         translationY = (yD - yR).dp.toPx() * e
                     },
-            ) { WidgetImage(kind, Modifier.fillMaxSize(), plain = true) }
+            ) { WidgetImage(kind, Modifier.fillMaxSize(), radius = 26.dp, plain = true, ink = widgetInk, drawDp = drawDp) }
         }
 
         // the header that the title folds into when the sheet is open

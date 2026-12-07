@@ -52,150 +52,160 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.runtime.rememberCoroutineScope
+import com.wdgts.hud.HudInk
 
 // ==========================================================
 // ONBOARDING
-// Five short steps, shown once: welcome, access, place, widgets, done. Same bones as microtag's intro (a pile of
-// morphing shapes, permission pills that fill when granted, then the real thing), with WDGTS's own parts: the date
-// stays in the corner, and the widgets step shows live previews. Skip is always there.
+// Five short steps, shown once: welcome, access, place, widgets, done. Each is a poster in the same language as the rest
+// of the app: a gradient in its own hue, a huge light title at the bottom whose arrow goes back a step, the step's
+// content above it and one button to go on. Skip is always there.
 // ==========================================================
 private const val LAST_STEP = 4
+private val STEP_TITLES = listOf("WDGTS", "Access", "Place", "Widgets", "Done")
+private val STEP_HUES = listOf(215f, 232f, 195f, 28f, 150f)
 
 @Composable
 fun WOnboarding(ssTick: Int, onDone: () -> Unit) {
-    val p = LocalW.current
     var step by rememberSaveable { mutableStateOf(0) }
+    BackHandler(enabled = step > 0) { step-- }
 
-    Box(Modifier.fillMaxSize().background(p.paper)) {
-        AnimatedContent(
-            targetState = step,
-            transitionSpec = {
-                val forward = targetState > initialState
-                (slideInHorizontally(WMotion.spatial()) { if (forward) it / 4 else -it / 4 } + fadeIn(WMotion.effects())) togetherWith
-                    (slideOutHorizontally(WMotion.spatial()) { if (forward) -it / 4 else it / 4 } + fadeOut(WMotion.fastEffects()))
-            },
-            label = "onboarding",
-        ) { s ->
-            Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(horizontal = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Spacer(Modifier.height(54.dp))
-                when (s) {
-                    0 -> Welcome()
-                    1 -> StepAccess(ssTick)
-                    2 -> StepPlace()
-                    3 -> StepWidgets()
-                    else -> Finished()
-                }
-                Spacer(Modifier.height(150.dp))
-            }
-        }
-
-        // ---- scrims: content scrolls under the bars without colliding with them
-        Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(110.dp).background(Brush.verticalGradient(listOf(p.paper, Color.Transparent))))
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(170.dp).background(Brush.verticalGradient(listOf(Color.Transparent, p.paper))))
-
-        // ---- progress and skip
-        Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                for (i in 0..LAST_STEP) {
-                    val w by animateDpAsState(if (i == step) 34.dp else 14.dp, WMotion.fastSpatial(), label = "tick")
-                    Box(
-                        Modifier.height(4.dp).width(w).clip(CircleShape)
-                            .background(if (i == step) p.acid else if (i < step) p.ink else p.outline),
-                    )
-                }
-            }
-            if (step < LAST_STEP) {
-                Text(
-                    "SKIP", style = wMono(12, p.soft, FontWeight.Bold, 2f),
-                    modifier = Modifier.clip(CircleShape).clickable { onDone() }.padding(horizontal = 10.dp, vertical = 8.dp),
-                )
-            }
-        }
-
-        // ---- buttons
-        Row(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (step > 0 && step < LAST_STEP) WButton("Back", { step-- }, filled = false)
-            Spacer(Modifier.weight(1f))
-            WButton(
-                when (step) { 0 -> "Begin"; LAST_STEP -> "Open WDGTS"; else -> "Continue" },
-                { if (step >= LAST_STEP) onDone() else step++ },
-            )
-        }
+    AnimatedContent(
+        targetState = step,
+        transitionSpec = {
+            val forward = targetState > initialState
+            (slideInHorizontally(WMotion.spatial()) { if (forward) it / 4 else -it / 4 } + fadeIn(WMotion.effects())) togetherWith
+                (slideOutHorizontally(WMotion.spatial()) { if (forward) -it / 4 else it / 4 } + fadeOut(WMotion.fastEffects()))
+        },
+        label = "onboarding",
+    ) { s ->
+        OnboardingPage(
+            s, ssTick,
+            onBack = { if (step > 0) step-- },
+            onNext = { if (s >= LAST_STEP) onDone() else step++ },
+            onSkip = onDone,
+        )
     }
 }
 
 @Composable
-private fun Welcome() {
+private fun OnboardingPage(s: Int, ssTick: Int, onBack: () -> Unit, onNext: () -> Unit, onSkip: () -> Unit) {
     val p = LocalW.current
-    ShapePile(Modifier.fillMaxWidth().height(280.dp))
-    WCaption("Widgets that talk")
-    WTitle("WDGTS")
-    Text(
-        "A few quiet widgets for your home screen: a HUD, the panchang, streaks, music, countdowns and more. " +
-            "Three short steps and you are set.",
-        style = wBody(16, 500, p.soft, 23),
-    )
+    val tint = remember(s, p.dark) { tintFor(STEP_HUES[s], p.dark) }
+    val m = rememberPosterMetrics()
+
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(Brush.verticalGradient(0f to tint.top, 0.82f to tint.bottom, 1f to tint.bottom)),
+    ) {
+        val w = maxWidth.value
+        val plan = remember(s) { posterPlan(STEP_TITLES[s], arrow = s > 0) }
+        val size = remember(plan, w, m) { fitPosterSize(plan, w, m.widthOf) }
+        val titleH = posterBoxHeight(plan, size, m)
+
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            // progress, and the way out
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    for (i in 0..LAST_STEP) {
+                        val tw by animateDpAsState(if (i == s) 34.dp else 14.dp, WMotion.fastSpatial(), label = "tick")
+                        Box(
+                            Modifier.height(4.dp).width(tw).clip(CircleShape)
+                                .background(if (i == s) tint.ink else tint.ink.copy(alpha = if (i < s) 0.7f else 0.25f)),
+                        )
+                    }
+                }
+                if (s < LAST_STEP) {
+                    Text(
+                        "SKIP", style = wMono(12, tint.ink, FontWeight.Bold, 2f),
+                        modifier = Modifier.clip(CircleShape).clickable { onSkip() }.padding(horizontal = 10.dp, vertical = 8.dp),
+                    )
+                }
+            }
+
+            // the step
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                when (s) {
+                    0 -> Welcome(tint)
+                    1 -> StepAccess(ssTick, tint)
+                    2 -> StepPlace(tint)
+                    3 -> StepWidgets(tint)
+                    else -> Finished(tint)
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+
+            // the way on
+            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), horizontalArrangement = Arrangement.End) {
+                WButton(when (s) { 0 -> "Begin"; LAST_STEP -> "Open WDGTS"; else -> "Continue" }, onNext)
+            }
+            Spacer(Modifier.height(titleH.dp))
+        }
+
+        // the title, whose arrow goes back a step
+        PosterTitle(plan, size, m, tint.ink, tint.accent, onBack, Modifier.align(Alignment.BottomStart))
+    }
 }
 
 @Composable
-private fun StepAccess(ssTick: Int) {
-    val p = LocalW.current
-    WCaption("Step 1 of 3")
-    WTitle("Access")
-    Text(
+private fun Body(text: String, tint: WTint) {
+    Text(text, style = wBody(16, 500, tint.ink.copy(alpha = 0.85f), 23))
+}
+
+@Composable
+private fun Welcome(tint: WTint) {
+    Text("WIDGETS THAT TALK", style = wMono(11, tint.soft, FontWeight.Bold, 1.8f))
+    Body(
+        "A few quiet widgets for your home screen: a HUD, the panchang, streaks, music, countdowns and more. " +
+            "Three short steps and you are set.",
+        tint,
+    )
+    // the real HUD, writing in the ink that reads on this page
+    val ink = if (tint.top.luminance() > 0.45f) HudInk.DARK else HudInk.LIGHT
+    WidgetImage(Kinds.Hud, Modifier.fillMaxWidth().aspectRatio(Kinds.Hud.ratio), radius = 26.dp, plain = true, ink = ink)
+}
+
+@Composable
+private fun StepAccess(ssTick: Int, tint: WTint) {
+    Text("STEP 1 OF 3", style = wMono(11, tint.soft, FontWeight.Bold, 1.8f))
+    Body(
         "The HUD and the music widgets read what your phone is already showing: the player, missed calls, your next event. " +
             "Grant what you want; everything else keeps working without it.",
-        style = wBody(16, 500, p.soft, 23),
+        tint,
     )
     AccessBlocks(ssTick)
 }
 
 @Composable
-private fun StepPlace() {
-    val p = LocalW.current
-    WCaption("Step 2 of 3")
-    WTitle("Place")
-    Text(
-        "The panchang finds sunrise, and the tithi at sunrise, for one point on the map. Pick a city or type your own.",
-        style = wBody(16, 500, p.soft, 23),
-    )
+private fun StepPlace(tint: WTint) {
+    Text("STEP 2 OF 3", style = wMono(11, tint.soft, FontWeight.Bold, 1.8f))
+    Body("The panchang finds sunrise, and the tithi at sunrise, for one point on the map. Pick a city or type your own.", tint)
     LocationEditor()
 }
 
 @Composable
-private fun StepWidgets() {
-    val p = LocalW.current
+private fun StepWidgets(tint: WTint) {
     val c = LocalContext.current
-    WCaption("Step 3 of 3")
-    WTitle("Widgets")
-    Text(
-        "Add a few now, or all of them later from Add widgets on the home screen. Each preview is the real widget.",
-        style = wBody(16, 500, p.soft, 23),
-    )
+    Text("STEP 3 OF 3", style = wMono(11, tint.soft, FontWeight.Bold, 1.8f))
+    Body("Add a few now, or all of them later from Add widgets on the home screen. Each preview is the real widget.", tint)
     for (kind in listOf(Kinds.Hud, Kinds.Tithi, Kinds.Streaks, Kinds.MusicRound, Kinds.CountdownSwiss, Kinds.Wiki)) {
         WidgetCard(kind) { pinWidget(c, kind) }
     }
 }
 
 @Composable
-private fun Finished() {
-    val p = LocalW.current
-    ShapePile(Modifier.fillMaxWidth().height(220.dp))
-    WCaption("All set")
-    WTitle("Done")
-    Text(
-        "Every setting is one tap away on the home screen, and each one shows its widget live while you change it.",
-        style = wBody(16, 500, p.soft, 23),
-    )
+private fun Finished(tint: WTint) {
+    Text("ALL SET", style = wMono(11, tint.soft, FontWeight.Bold, 1.8f))
+    Body("Every setting is one pull away on its widget's screen: drag the title up, and the widget stays put and live while you change it.", tint)
 }
 
 // ==========================================================
