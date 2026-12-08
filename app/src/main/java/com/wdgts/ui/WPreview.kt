@@ -104,6 +104,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.util.lerp
 import com.wdgts.hud.HudInk
+import com.wdgts.hud.engine.Hud
 import com.wdgts.hud.HudPrefs
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.contentDescription
@@ -275,8 +276,15 @@ private fun MiniChip(text: String, selected: Boolean, onClick: () -> Unit) {
 /** Every poster title is set at this width axis, so the type looks the same on every screen; only its size changes. */
 internal const val POSTER_WDTH = 100f
 
-/** The back arrow plus the gap after it, as a fraction of the title's font size. */
-internal const val ARROW_EM = 0.46f
+/**
+ * The back arrow is the same size and in the same place on every screen (dp), so it is always where a thumb expects it:
+ * [ARROW_DP] across, [ARROW_X_DP] from the left edge, its centre [ARROW_CY_DP] above the bottom of the screen. The line it
+ * sits before is indented by [ARROW_ROOM_DP] (the arrow plus the gap after it).
+ */
+internal const val ARROW_DP = 46f
+internal const val ARROW_ROOM_DP = 58f
+internal const val ARROW_X_DP = 8f
+internal const val ARROW_CY_DP = 64f
 
 /** The distance between two lines of a title (baseline to baseline), as a fraction of the font size. Tight, like the mock. */
 internal const val POSTER_LEAD = 0.86f
@@ -287,29 +295,38 @@ internal const val POSTER_DESC = 0.14f
 /** One line of a poster title; the arrow, when it has one, is set before the text (and takes the place of an indent). */
 internal class PosterLine(val text: String, val arrow: Boolean = false)
 
-/** The lines of a title, and the line the widget sits beside (null: it sits over the title's corner or above it). */
+/** The lines of a title, and the line the widget sits above in the notch after its first letter (null: it sits over the title's corner or above it). */
 internal class PosterPlan(val lines: List<PosterLine>, val widgetLine: Int? = null)
 
-/** Splits a title into the one or two lines it is set on, breaking a long word mid-word like a poster. */
+/**
+ * Where a poster title breaks (letters before the break). A title is set at the size where its longest line just overflows
+ * the screen, so the break decides the size. These were measured with the real font at the poster's width axis, so that every
+ * title lands in the same band as Panchang ("Pan / chang", the reference) instead of being eyeballed: a word that fits whole
+ * at about that size is left whole (Streaks, Breathe, Ranking, Remote, Widgets), and only the ones that would otherwise be far
+ * too small are broken. Size relative to Panchang: Pan/chang 1.00, Count/down 1.09, Wiki/pedia 1.10, Compli/cations 0.87,
+ * Streaks 0.86, Breathe 0.82, Ranking 0.81, Remote 0.80, Widgets 0.76.
+ */
+private val PosterBreaks = mapOf("PANCHANG" to 3, "WIKIPEDIA" to 4, "COMPLICATIONS" to 6, "COUNTDOWN" to 5)
+
+/** Splits a title into the one or two lines it is set on, breaking only the words in [PosterBreaks]. */
 private fun posterLines(text: String): List<String> {
     if (text.isBlank()) return emptyList()
-    val key = text.uppercase()
-    val at = TitleBreaks[key] ?: if (key.length >= 7 && ' ' !in key) (key.length + 1) / 2 else null
+    val at = PosterBreaks[text.uppercase()]
     return if (at == null) listOf(text) else listOf(text.take(at), text.drop(at))
 }
 
 internal fun posterPlan(title: String, arrow: Boolean = true): PosterPlan {
-    // The HUD is written out in full, "Heads-Up Display": the arrow stands in for the indent on the first line, "Up" is
-    // flush left with the widget beside it, and "Display" runs the full width.
+    // The HUD is written out in full, "Heads-Up Display". The arrow is before the last line, where it is on every screen, and
+    // the widget sits above the first line, in the notch between the H and the d.
     if (title.equals("HUD", ignoreCase = true)) {
-        return PosterPlan(listOf(PosterLine("Heads-", arrow = arrow), PosterLine("Up"), PosterLine("Display")), widgetLine = 1)
+        return PosterPlan(listOf(PosterLine("Heads-"), PosterLine("Up"), PosterLine("Display", arrow = arrow)), widgetLine = 0)
     }
     val parts = posterLines(title)
     return PosterPlan(parts.mapIndexed { i, t -> PosterLine(t, arrow = arrow && i == parts.lastIndex) })
 }
 
 /** What the poster layout needs to know about the type: how wide a piece of text is, and how tall a capital is. */
-internal class PosterMetrics(val widthOf: (String, Float) -> Float, val capRatio: Float)
+internal class PosterMetrics(val widthOf: (String, Float) -> Float, val capRatio: Float, val xRatio: Float = 0.5f)
 
 @Composable
 internal fun rememberPosterMetrics(): PosterMetrics {
@@ -329,7 +346,12 @@ internal fun rememberPosterMetrics(): PosterMetrics {
             val b = measurer.measure(AnnotatedString("H"), style(100f), softWrap = false, maxLines = 1).getPathForRange(0, 1).getBounds()
             with(d) { b.height.toDp().value } / 100f
         }.getOrDefault(0.72f)
-        PosterMetrics(widthOf, cap.coerceIn(0.5f, 0.9f))
+        // the lowercase x, the same way: the height of the letters between the baseline and the top of an e or an a
+        val xh = runCatching {
+            val b = measurer.measure(AnnotatedString("x"), style(100f), softWrap = false, maxLines = 1).getPathForRange(0, 1).getBounds()
+            with(d) { b.height.toDp().value } / 100f
+        }.getOrDefault(0.5f)
+        PosterMetrics(widthOf, cap.coerceIn(0.5f, 0.9f), xh.coerceIn(0.3f, 0.7f))
     }
 }
 
@@ -345,7 +367,7 @@ internal fun fitPosterSize(plan: PosterPlan, widthDp: Float, widthOf: (String, F
         val full = widthOf(line.text, ref)
         val last = widthOf(line.text.takeLast(1), ref)
         val textRef = full - 0.4f * last
-        best = minOf(best, widthDp / (textRef / ref + (if (line.arrow) ARROW_EM else 0f)))
+        best = minOf(best, (widthDp - (if (line.arrow) ARROW_ROOM_DP else 0f)) / (textRef / ref))
     }
     return if (best == Float.MAX_VALUE) 120f else best.coerceIn(84f, 200f)
 }
@@ -396,24 +418,23 @@ internal fun PosterTitle(plan: PosterPlan, fontDp: Float, m: PosterMetrics, ink:
         Canvas(Modifier.fillMaxSize()) {
             plan.lines.forEachIndexed { i, line ->
                 val baseline = (capH + i * pitch) * density
-                val x0 = (-fontDp * 0.035f + (if (line.arrow) fontDp * ARROW_EM else 0f)) * density
+                val x0 = (-fontDp * 0.035f + (if (line.arrow) ARROW_ROOM_DP else 0f)) * density
                 drawText(layouts[i], topLeft = Offset(x0, baseline - layouts[i].firstBaseline))
                 if (line.arrow) {
-                    val a = fontDp * 0.36f * density
-                    drawPosterArrow(Offset(fontDp * 0.05f * density, baseline - capH * density * 0.5f - a / 2f), a, accent)
+                    // fixed size and place: only the line it is before moves with the type
+                    val a = ARROW_DP * density
+                    drawPosterArrow(Offset(ARROW_X_DP * density, size.height - ARROW_CY_DP * density - a / 2f), a, accent)
                 }
             }
         }
         // the arrow is the way back: a generous tap target over it
-        plan.lines.forEachIndexed { i, line ->
-            if (line.arrow) {
-                Box(
-                    Modifier
-                        .offset(y = (capH + i * pitch - capH * 0.5f - 28f).dp)
-                        .size(width = (fontDp * ARROW_EM + 28f).coerceAtLeast(56f).dp, height = 56.dp)
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onBack() },
-                )
-            }
+        if (plan.lines.any { it.arrow }) {
+            Box(
+                Modifier
+                    .offset(y = (posterBoxHeight(plan, fontDp, m) - ARROW_CY_DP - 28f).dp)
+                    .size(width = (ARROW_ROOM_DP + 14f).dp, height = 56.dp)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onBack() },
+            )
         }
     }
 }
@@ -451,8 +472,8 @@ private fun StageChip(text: String, selected: Boolean, tint: WTint, onClick: () 
  *
  * The title is set at the size where its longest piece just overflows the screen. The widget sits beside the first line
  * with its bottom on that line's baseline, if that line is short enough that the widget hides at most a fifth of it;
- * otherwise it sits above the title. The HUD sits beside the "Up" of "Heads-Up Display", drawn at its real size in the
- * space there. The widget is drawn without a backdrop. The numbers go in the empty space above. With several widgets on
+ * otherwise it sits above the title. The HUD sits above the "Heads-" of "Heads-Up Display", in the notch after the H, drawn
+ * at its real scale in the width there. The widget is drawn without a backdrop. The numbers go in the empty space above. With several widgets on
  * one screen, small chips switch which is shown. [height] is kept for older callers and ignored.
  */
 @Composable
@@ -507,17 +528,19 @@ fun PreviewStage(
         var drawDp: Pair<Float, Float>? = null
         val lineK = plan.widgetLine
         if (kind != null && lineK != null) {
-            // beside "Up": as tall as a line, as wide as the space to its right, and drawn at its real scale in that space
+            // above the first line, in the notch between the H and the d: from just right of the H to the screen's edge (riding
+            // the d's ascender is fine), its bottom on the line of the lowercase letters' tops. The HUD sets its type by its width,
+            // so a wider box is bigger text; the height is exactly what the HUD needs to show its lines at that width.
             val line = plan.lines[lineK]
-            val lineEnd = m.widthOf(line.text, size) - size * 0.035f + (if (line.arrow) size * ARROW_EM else 0f)
-            xR = lineEnd + 14f
-            wR = (w - 12f - xR).coerceAtLeast(80f)
-            hR = pitch
-            yR = baseline(lineK) - capH / 2f - hR / 2f
+            val lineX0 = -size * 0.035f + (if (line.arrow) ARROW_ROOM_DP else 0f)
+            xR = lineX0 + m.widthOf(line.text.take(1), size) + 6f
+            wR = (w - 12f - xR).coerceAtLeast(120f)
+            hR = Hud.HEIGHT_UNITS * wR / Hud.WIDTH_UNITS
+            yR = baseline(lineK) - m.xRatio * size - hR
             drawDp = wR to hR
         } else if (kind != null) {
             val first = plan.lines.firstOrNull()
-            val firstW = if (first == null) 0f else m.widthOf(first.text, size) - size * 0.035f + (if (first.arrow) size * ARROW_EM else 0f)
+            val firstW = if (first == null) 0f else m.widthOf(first.text, size) - size * 0.035f + (if (first.arrow) ARROW_ROOM_DP else 0f)
             val covered = if (firstW > xR) (firstW - xR) / firstW else 0f
             yR = if (natW <= w * 0.46f && covered <= 0.18f) baseline(0) - natH // beside the first line, bottom on its baseline
             else titleTop - size * 0.10f - natH - 14f                          // above the title, clear of its ascenders
