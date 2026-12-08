@@ -99,7 +99,7 @@ private fun OnboardingPage(s: Int, ssTick: Int, onBack: () -> Unit, onNext: () -
     val m = rememberPosterMetrics()
 
     BoxWithConstraints(
-        Modifier.fillMaxSize().background(Brush.verticalGradient(0f to tint.top, 0.82f to tint.bottom, 1f to tint.bottom)),
+        Modifier.fillMaxSize().posterBackdrop(STEP_HUES[s], p.dark),
     ) {
         val w = maxWidth.value
         val plan = remember(s) { posterPlan(STEP_TITLES[s], arrow = s > 0) }

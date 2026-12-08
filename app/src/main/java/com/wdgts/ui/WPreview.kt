@@ -299,20 +299,25 @@ internal class PosterLine(val text: String, val arrow: Boolean = false)
 internal class PosterPlan(val lines: List<PosterLine>, val widgetLine: Int? = null)
 
 /**
- * Where a poster title breaks (letters before the break). A title is set at the size where its longest line just overflows
- * the screen, so the break decides the size. These were measured with the real font at the poster's width axis, so that every
- * title lands in the same band as Panchang ("Pan / chang", the reference) instead of being eyeballed: a word that fits whole
- * at about that size is left whole (Streaks, Breathe, Ranking, Remote, Widgets), and only the ones that would otherwise be far
- * too small are broken. Size relative to Panchang: Pan/chang 1.00, Count/down 1.09, Wiki/pedia 1.10, Compli/cations 0.87,
- * Streaks 0.86, Breathe 0.82, Ranking 0.81, Remote 0.80, Widgets 0.76.
+ * What each screen's poster title says: caps with the vowels dropped, like the app's own name (WDGTS), and where it breaks.
+ * Every title is set at the same size ([POSTER_SIZE_FRAC] of the width), so these were measured with the real font to land
+ * at about the same bleed: from just touching the edge to the last letter a little over half cut off. A few screens are
+ * named a little differently where the plain word came out too long or too short (Complications is Signals, Widgets is
+ * Gallery, Test is Samples, Remote is Buttons, Ranking is Order, Breathe is Relax). The hue of a screen is still looked up
+ * by its real title, so none of that moves a colour.
  */
-private val PosterBreaks = mapOf("PANCHANG" to 3, "WIKIPEDIA" to 4, "COMPLICATIONS" to 6, "COUNTDOWN" to 5)
+private val PosterNames: Map<String, List<String>> = mapOf(
+    "panchang" to listOf("PN", "CHNG"), "streaks" to listOf("STRKS"), "countdown" to listOf("CN", "TDWN"),
+    "wikipedia" to listOf("WKPD"), "sports" to listOf("SPRTS"), "music" to listOf("MUSIC"), "study" to listOf("STUDY"),
+    "breathe" to listOf("RELAX"), "complications" to listOf("SGNLS"), "test" to listOf("SMPLS"), "remote" to listOf("BTTNS"),
+    "ranking" to listOf("ORDR"), "chips" to listOf("CHIPS"), "widgets" to listOf("GLLRY"), "access" to listOf("ACCSS"),
+    "wdgts" to listOf("WD", "GTS"),
+)
 
-/** Splits a title into the one or two lines it is set on, breaking only the words in [PosterBreaks]. */
+/** The lines a title is set on: its entry in [PosterNames], or the word itself in caps. */
 private fun posterLines(text: String): List<String> {
     if (text.isBlank()) return emptyList()
-    val at = PosterBreaks[text.uppercase()]
-    return if (at == null) listOf(text) else listOf(text.take(at), text.drop(at))
+    return PosterNames[text.lowercase()] ?: listOf(text.uppercase())
 }
 
 internal fun posterPlan(title: String, arrow: Boolean = true): PosterPlan {
@@ -355,22 +360,16 @@ internal fun rememberPosterMetrics(): PosterMetrics {
     }
 }
 
+/** Every poster title is set at this fraction of the screen's width (about 133dp on a 403dp screen), on every screen. */
+internal const val POSTER_SIZE_FRAC = 0.33f
+
 /**
- * The font size for a title: the one at which its longest piece just overflows the screen. "Just" means the last letter
- * may run off by up to 40% of its own width, so a letter is never lost, and the arrow's room is taken into account.
+ * The font size of a title: the same on every screen, so the titles read as one system and only their length decides how far
+ * each one runs off the edge. (The plan and the measurer are kept in the signature for the call sites.)
  */
-internal fun fitPosterSize(plan: PosterPlan, widthDp: Float, widthOf: (String, Float) -> Float): Float {
-    val ref = 100f
-    var best = Float.MAX_VALUE
-    for (line in plan.lines) {
-        if (line.text.isBlank()) continue
-        val full = widthOf(line.text, ref)
-        val last = widthOf(line.text.takeLast(1), ref)
-        val textRef = full - 0.4f * last
-        best = minOf(best, (widthDp - (if (line.arrow) ARROW_ROOM_DP else 0f)) / (textRef / ref))
-    }
-    return if (best == Float.MAX_VALUE) 120f else best.coerceIn(84f, 200f)
-}
+@Suppress("UNUSED_PARAMETER")
+internal fun fitPosterSize(plan: PosterPlan, widthDp: Float, widthOf: (String, Float) -> Float): Float =
+    widthDp * POSTER_SIZE_FRAC
 
 /** The height of the title's box (dp): from the top of the first line's capitals to the bottom of the bleed. */
 internal fun posterBoxHeight(plan: PosterPlan, size: Float, m: PosterMetrics): Float =
@@ -418,7 +417,7 @@ internal fun PosterTitle(plan: PosterPlan, fontDp: Float, m: PosterMetrics, ink:
         Canvas(Modifier.fillMaxSize()) {
             plan.lines.forEachIndexed { i, line ->
                 val baseline = (capH + i * pitch) * density
-                val x0 = (-fontDp * 0.035f + (if (line.arrow) ARROW_ROOM_DP else 0f)) * density
+                val x0 = (0f + (if (line.arrow) ARROW_ROOM_DP else 0f)) * density
                 drawText(layouts[i], topLeft = Offset(x0, baseline - layouts[i].firstBaseline))
                 if (line.arrow) {
                     // fixed size and place: only the line it is before moves with the type
@@ -532,7 +531,7 @@ fun PreviewStage(
             // the d's ascender is fine), its bottom on the line of the lowercase letters' tops. The HUD sets its type by its width,
             // so a wider box is bigger text; the height is exactly what the HUD needs to show its lines at that width.
             val line = plan.lines[lineK]
-            val lineX0 = -size * 0.035f + (if (line.arrow) ARROW_ROOM_DP else 0f)
+            val lineX0 = 0f + (if (line.arrow) ARROW_ROOM_DP else 0f)
             xR = lineX0 + m.widthOf(line.text.take(1), size) + 6f
             wR = (w - 12f - xR).coerceAtLeast(120f)
             hR = Hud.HEIGHT_UNITS * wR / Hud.WIDTH_UNITS
@@ -558,11 +557,7 @@ fun PreviewStage(
         SideEffect { ctl?.dockPx = with(density) { dockDp.dp.toPx() } }
 
         // the atmosphere, and the ink a see-through widget (the HUD) writes in on it: dark where the gradient is light
-        Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(0f to tint.top, 0.82f to tint.bottom, 1f to tint.bottom),
-            ),
-        )
+        Box(Modifier.fillMaxSize().posterBackdrop(hueFor(title), p.dark))
         val widgetInk: Int? = if (kind?.drawInk != null) {
             val f = ((yR + hR / 2f) / h / 0.82f).coerceIn(0f, 1f)
             if (androidx.compose.ui.graphics.lerp(tint.top, tint.bottom, f).luminance() > 0.45f) HudInk.DARK else HudInk.LIGHT

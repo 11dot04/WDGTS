@@ -64,6 +64,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
@@ -350,6 +352,58 @@ fun tintFor(hue: Float, dark: Boolean): WTint =
         top = Color.hsl(hue, 0.30f, 0.22f), bottom = Color.hsl(hue, 0.10f, 0.06f), accent = Color.hsl(hue, 0.45f, 0.64f),
         ink = Color(0xFFF2F2EE), soft = Color(0xFFA6ABAE),
     )
+
+/** One tile of film grain: grey noise around mid-grey, drawn over the gradient in Overlay so it lightens and darkens it a little. */
+private val GrainTile: androidx.compose.ui.graphics.ImageBitmap by lazy {
+    val n = 256
+    val rnd = java.util.Random(7)
+    val px = IntArray(n * n) {
+        val v = (128 + rnd.nextGaussian() * 40).toInt().coerceIn(0, 255)
+        (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+    }
+    android.graphics.Bitmap.createBitmap(px, n, n, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+
+/**
+ * A poster's atmosphere: a gradient in the screen's hue that runs on a diagonal from a warm, saturated corner (the hue
+ * pushed 38 degrees round the wheel) into the page, with film grain over it. Dark: a black bloom from the bottom-left, so the
+ * light survives only as a rim round it and the title sits on black. Light: the colour is pushed into the top corner and
+ * the page fades to near-white where the title is, with a pale second bloom at the top-left. The grain is fine noise in
+ * Overlay, so it shows in the mid-tones, where a gradient would otherwise band, and hardly at all in the blacks.
+ */
+fun Modifier.posterBackdrop(hue: Float, dark: Boolean): Modifier = this.drawWithCache {
+    val w = size.width
+    val h = size.height
+    fun hsl(dh: Float, s: Float, l: Float, a: Float = 1f) = Color.hsl(((hue + dh) % 360f + 360f) % 360f, s, l, a)
+    val layers: List<Brush> = if (dark) listOf(
+        Brush.linearGradient(
+            0f to hsl(38f, 0.85f, 0.46f), 0.45f to hsl(0f, 0.80f, 0.34f), 1f to hsl(-30f, 0.70f, 0.12f),
+            start = Offset(w, 0f), end = Offset(0f, h),
+        ),
+        Brush.radialGradient(
+            0f to Color(0xFF040405), 0.50f to Color(0xFF040405), 0.80f to Color(0xFF040405).copy(alpha = 0.62f), 1f to Color.Transparent,
+            center = Offset(w * 0.02f, h * 1.02f), radius = h * 0.98f,
+        ),
+    ) else listOf(
+        Brush.linearGradient(
+            0f to hsl(38f, 0.78f, 0.60f), 0.38f to hsl(0f, 0.55f, 0.78f), 0.72f to hsl(0f, 0.18f, 0.93f), 1f to hsl(0f, 0.04f, 0.97f),
+            start = Offset(w, 0f), end = Offset(w * 0.1f, h),
+        ),
+        Brush.radialGradient(
+            0f to hsl(-40f, 0.65f, 0.72f, 0.55f), 1f to Color.Transparent,
+            center = Offset(0f, h * 0.16f), radius = w * 0.75f,
+        ),
+    )
+    val shader = androidx.compose.ui.graphics.ImageShader(
+        GrainTile, androidx.compose.ui.graphics.TileMode.Repeated, androidx.compose.ui.graphics.TileMode.Repeated,
+    )
+    shader.setLocalMatrix(android.graphics.Matrix().apply { setScale(1.6f, 1.6f) })
+    val grain = androidx.compose.ui.graphics.ShaderBrush(shader)
+    onDrawBehind {
+        for (b in layers) drawRect(b)
+        drawRect(grain, alpha = if (dark) 0.55f else 0.42f, blendMode = androidx.compose.ui.graphics.BlendMode.Overlay)
+    }
+}
 
 /** Each widget has its own hue; the app's own screens share a quiet blue. */
 fun hueFor(title: String?): Float = when (title?.lowercase()) {
