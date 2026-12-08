@@ -129,26 +129,32 @@ private fun OnboardingPage(s: Int, ssTick: Int, onBack: () -> Unit, onNext: () -
                 }
             }
 
-            // the step
-            Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                when (s) {
-                    0 -> Welcome(tint)
-                    1 -> StepAccess(ssTick, tint)
-                    2 -> StepPlace(tint)
-                    3 -> StepWidgets(tint)
-                    else -> Finished(tint)
+            // the step: it runs the full height, down behind the button and the title, and thins out there
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                val zone = titleH + 96f
+                Column(
+                    Modifier.fillMaxSize().fadeEdges(top = 14.dp, bottom = zone.dp)
+                        .verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    when (s) {
+                        0 -> Welcome(tint, STEP_HUES[0], p.dark)
+                        1 -> StepAccess(ssTick, tint)
+                        2 -> StepPlace(tint)
+                        3 -> StepWidgets(tint)
+                        else -> Finished(tint)
+                    }
+                    // so the last card can scroll up clear of the button
+                    Spacer(Modifier.height(zone.dp))
                 }
-                Spacer(Modifier.height(8.dp))
+                // the way on
+                Row(
+                    Modifier.align(Alignment.BottomEnd).fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = (titleH + 12f).dp),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    WButton(when (s) { 0 -> "Begin"; LAST_STEP -> "Open WDGTS"; else -> "Continue" }, onNext)
+                }
             }
-
-            // the way on
-            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), horizontalArrangement = Arrangement.End) {
-                WButton(when (s) { 0 -> "Begin"; LAST_STEP -> "Open WDGTS"; else -> "Continue" }, onNext)
-            }
-            Spacer(Modifier.height(titleH.dp))
         }
 
         // the title, whose arrow goes back a step
@@ -162,7 +168,7 @@ private fun Body(text: String, tint: WTint) {
 }
 
 @Composable
-private fun Welcome(tint: WTint) {
+private fun Welcome(tint: WTint, hue: Float, dark: Boolean) {
     Text("WIDGETS THAT TALK", style = wMono(11, tint.soft, FontWeight.Bold, 1.8f))
     Body(
         "A few quiet widgets for your home screen: a HUD, the panchang, streaks, music, countdowns and more. " +
@@ -170,7 +176,7 @@ private fun Welcome(tint: WTint) {
         tint,
     )
     // the real HUD, writing in the ink that reads on this page
-    val ink = if (tint.top.luminance() > 0.45f) HudInk.DARK else HudInk.LIGHT
+    val ink = if (backdropLuma(hue, dark, 0.35f, 0.30f) > 0.40f) HudInk.DARK else HudInk.LIGHT
     WidgetImage(Kinds.Hud, Modifier.fillMaxWidth().aspectRatio(Kinds.Hud.ratio), radius = 26.dp, plain = true, ink = ink)
 }
 

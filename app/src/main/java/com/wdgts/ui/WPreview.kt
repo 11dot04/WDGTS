@@ -303,14 +303,14 @@ internal class PosterPlan(val lines: List<PosterLine>, val widgetLine: Int? = nu
  * Every title is set at the same size ([POSTER_SIZE_FRAC] of the width), so these were measured with the real font to land
  * at about the same bleed: from just touching the edge to the last letter a little over half cut off. A few screens are
  * named a little differently where the plain word came out too long or too short (Complications is Signals, Widgets is
- * Gallery, Test is Samples, Remote is Buttons, Ranking is Order, Breathe is Relax). The hue of a screen is still looked up
+ * Gallery, Test is Demo, Access is Perms, Remote is Buttons, Ranking is Order, Breathe is Relax). The hue of a screen is still looked up
  * by its real title, so none of that moves a colour.
  */
 private val PosterNames: Map<String, List<String>> = mapOf(
     "panchang" to listOf("PN", "CHNG"), "streaks" to listOf("STRKS"), "countdown" to listOf("CN", "TDWN"),
     "wikipedia" to listOf("WKPD"), "sports" to listOf("SPRTS"), "music" to listOf("MUSIC"), "study" to listOf("STUDY"),
-    "breathe" to listOf("RELAX"), "complications" to listOf("SGNLS"), "test" to listOf("SMPLS"), "remote" to listOf("BTTNS"),
-    "ranking" to listOf("ORDR"), "chips" to listOf("CHIPS"), "widgets" to listOf("GLLRY"), "access" to listOf("ACCSS"),
+    "breathe" to listOf("RELAX"), "complications" to listOf("SGNLS"), "test" to listOf("DEMO"), "remote" to listOf("BTTNS"),
+    "ranking" to listOf("ORDR"), "chips" to listOf("CHIPS"), "widgets" to listOf("GLLRY"), "access" to listOf("PERMS"),
     "wdgts" to listOf("WD", "GTS"),
 )
 
@@ -360,8 +360,8 @@ internal fun rememberPosterMetrics(): PosterMetrics {
     }
 }
 
-/** Every poster title is set at this fraction of the screen's width (about 133dp on a 403dp screen), on every screen. */
-internal const val POSTER_SIZE_FRAC = 0.33f
+/** Every poster title is set at this fraction of the screen's width (about 129dp on a 403dp screen), on every screen. */
+internal const val POSTER_SIZE_FRAC = 0.32f
 
 /**
  * The font size of a title: the same on every screen, so the titles read as one system and only their length decides how far
@@ -559,8 +559,9 @@ fun PreviewStage(
         // the atmosphere, and the ink a see-through widget (the HUD) writes in on it: dark where the gradient is light
         Box(Modifier.fillMaxSize().posterBackdrop(hueFor(title), p.dark))
         val widgetInk: Int? = if (kind?.drawInk != null) {
-            val f = ((yR + hR / 2f) / h / 0.82f).coerceIn(0f, 1f)
-            if (androidx.compose.ui.graphics.lerp(tint.top, tint.bottom, f).luminance() > 0.45f) HudInk.DARK else HudInk.LIGHT
+            val fx = ((xR + wR / 2f) / w).coerceIn(0f, 1f)
+            val fy = ((yR + hR / 2f) / h).coerceIn(0f, 1f)
+            if (backdropLuma(hueFor(title), p.dark, fx, fy, w / h) > 0.40f) HudInk.DARK else HudInk.LIGHT
         } else null
 
         // the poster

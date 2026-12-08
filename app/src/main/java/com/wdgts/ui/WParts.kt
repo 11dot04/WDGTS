@@ -65,6 +65,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -405,6 +407,74 @@ fun Modifier.posterBackdrop(hue: Float, dark: Boolean): Modifier = this.drawWith
     }
 }
 
+/**
+ * How light the backdrop is at a point (fx, fy as fractions of the screen): the same gradients [posterBackdrop] draws, sampled
+ * instead of painted, without the grain. It is what a see-through widget (the HUD) picks its ink from, so the ink follows the
+ * page it is really on. [aspect] is width over height.
+ */
+fun backdropLuma(hue: Float, dark: Boolean, fx: Float, fy: Float, aspect: Float = 0.46f): Float {
+    fun hsl(dh: Float, s: Float, l: Float) = Color.hsl(((hue + dh) % 360f + 360f) % 360f, s, l)
+    fun ramp(t: Float, vararg st: Pair<Float, Color>): Color {
+        if (t <= st.first().first) return st.first().second
+        for (i in 1 until st.size) if (t <= st[i].first) {
+            val (p0, c0) = st[i - 1]
+            val (p1, c1) = st[i]
+            return androidx.compose.ui.graphics.lerp(c0, c1, (t - p0) / (p1 - p0))
+        }
+        return st.last().second
+    }
+    val x = fx * aspect
+    val y = fy
+    val sx = aspect
+    val ex = if (dark) 0f else aspect * 0.1f
+    val dx = ex - sx
+    val t = (((x - sx) * dx + y) / (dx * dx + 1f)).coerceIn(0f, 1f)
+    var c = if (dark) ramp(t, 0f to hsl(38f, 0.85f, 0.46f), 0.45f to hsl(0f, 0.80f, 0.34f), 1f to hsl(-30f, 0.70f, 0.12f))
+    else ramp(t, 0f to hsl(38f, 0.78f, 0.60f), 0.38f to hsl(0f, 0.55f, 0.78f), 0.72f to hsl(0f, 0.18f, 0.93f), 1f to hsl(0f, 0.04f, 0.97f))
+    if (dark) {
+        val d = kotlin.math.hypot(x - aspect * 0.02f, y - 1.02f) / 0.98f
+        val a = when {
+            d <= 0.5f -> 1f
+            d <= 0.8f -> 1f - (d - 0.5f) / 0.3f * 0.38f
+            d < 1f -> 0.62f * (1f - (d - 0.8f) / 0.2f)
+            else -> 0f
+        }
+        c = androidx.compose.ui.graphics.lerp(c, Color(0xFF040405), a)
+    } else {
+        val d = kotlin.math.hypot(x, y - 0.16f) / (aspect * 0.75f)
+        c = androidx.compose.ui.graphics.lerp(c, hsl(-40f, 0.65f, 0.72f), 0.55f * (1f - d.coerceIn(0f, 1f)))
+    }
+    return c.luminance()
+}
+
+/**
+ * Fades scrolling content out toward its top and/or bottom edge, so it never ends in a hard line: over [top] at the top, and
+ * over [bottom] at the bottom, where it thins out in two steps. It masks the content itself, so it works on any backdrop.
+ */
+fun Modifier.fadeEdges(top: Dp = 0.dp, bottom: Dp = 0.dp): Modifier = this
+    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        val t = top.toPx()
+        val b = bottom.toPx()
+        if (t > 0f) {
+            drawRect(
+                Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black, startY = 0f, endY = t),
+                size = androidx.compose.ui.geometry.Size(size.width, t), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+            )
+        }
+        if (b > 0f) {
+            drawRect(
+                Brush.verticalGradient(
+                    0f to Color.Black, 0.6f to Color.Black.copy(alpha = 0.45f), 1f to Color.Transparent,
+                    startY = size.height - b, endY = size.height,
+                ),
+                topLeft = Offset(0f, size.height - b), size = androidx.compose.ui.geometry.Size(size.width, b),
+                blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+            )
+        }
+    }
+
 /** Each widget has its own hue; the app's own screens share a quiet blue. */
 fun hueFor(title: String?): Float = when (title?.lowercase()) {
     "panchang" -> 195f
@@ -564,7 +634,7 @@ fun WSubFrame(
                     contentAlignment = Alignment.Center,
                 ) { Box(Modifier.size(width = 40.dp, height = 4.dp).clip(CircleShape).background(p.outline)) }
 
-                Box(Modifier.weight(1f).fillMaxWidth()) {
+                Box(Modifier.weight(1f).fillMaxWidth().fadeEdges(top = 24.dp)) {
                     Column(
                         Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 18.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
