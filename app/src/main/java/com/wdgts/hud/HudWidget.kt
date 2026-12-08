@@ -114,7 +114,7 @@ class HudWidget : ImageWidget() {
         if (CARD) drawColor(p.surface)
         val ink = if (CARD) p.onSurface else (HudInk.override.get() ?: HudInk.resolve(ctx))
         val content = HudComposer.compose(ctx, HudSizing.of(w, h).bodyLines)
-        renderer(ctx).draw(this, w, h, content, HudColors(ink, if (HudPrefs.materialYou(ctx)) ctx.getColor(android.R.color.system_accent1_200) else null, HudPrefs.fill(ctx)), iconPainter(ctx))
+        renderer(ctx).draw(this, w, h, content, HudColors(ink, if (HudPrefs.materialYou(ctx)) ctx.getColor(if (ink == HudInk.DARK) android.R.color.system_accent1_700 else android.R.color.system_accent1_200) else null, HudPrefs.fill(ctx)), iconPainter(ctx))
         if (HudPrefs.showBounds(ctx)) {
             val edge = Paint().apply { style = Paint.Style.STROKE; strokeWidth = 3f; color = Color.argb(200, 255, 80, 60) }
             drawRect(1.5f, 1.5f, w - 1.5f, h - 1.5f, edge)
