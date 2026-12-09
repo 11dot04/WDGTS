@@ -29,10 +29,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
+import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -202,7 +203,9 @@ private fun WidgetPager(current: Screen, onPage: (Screen) -> Unit, home: () -> U
     val vAnim = remember { Animatable(0f) }
     val vc = remember { VariantsControl(vAnim, scope) }
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val panelDp = statusTop + VARIANTS_PANEL_DP.dp
+    // the panel is as tall as the tallest variant it holds, plus its label row and the name under each
+    val tallest by remember { androidx.compose.runtime.derivedStateOf { vc.set?.kinds?.maxOfOrNull { it.hDp } ?: 156 } }
+    val panelDp = statusTop + (tallest + 96).dp
     SideEffect { vc.panelPx = with(density) { panelDp.toPx() } }
 
     val pos = pager.currentPage + pager.currentPageOffsetFraction
@@ -247,6 +250,11 @@ private fun WidgetPager(current: Screen, onPage: (Screen) -> Unit, home: () -> U
                 HorizontalPager(
                     state = pager,
                     modifier = Modifier.fillMaxSize(),
+                    // a page lands with a little bounce
+                    flingBehavior = androidx.compose.foundation.pager.PagerDefaults.flingBehavior(
+                        state = pager,
+                        snapAnimationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 420f),
+                    ),
                     beyondViewportPageCount = 0,
                     // not while the sheet is open (the sheet's own drags), nor while the variants panel is down
                     userScrollEnabled = !pagerLocked,
@@ -276,7 +284,11 @@ private fun WidgetPager(current: Screen, onPage: (Screen) -> Unit, home: () -> U
     }
 }
 
-/** The black panel behind the poster: the page's variants in an uncontained carousel (items keep their size, the next one peeks in). Tap one to use it. */
+/**
+ * The black panel behind the poster: the page's variants as always-on-display wireframes in a multi-browse carousel (one
+ * large, the next ones peeking in smaller). Each shows only its design name and size: the screen already says which widget.
+ * Tap one to use it.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun VariantsPanel(vc: VariantsControl, modifier: Modifier) {
@@ -289,30 +301,34 @@ private fun VariantsPanel(vc: VariantsControl, modifier: Modifier) {
         )
         if (set != null) {
             val state = rememberCarouselState { set.kinds.size }
-            HorizontalUncontainedCarousel(
+            val w = set.kinds.maxOf { it.wDp }
+            val h = set.kinds.maxOf { it.hDp }
+            HorizontalMultiBrowseCarousel(
                 state = state,
-                itemWidth = 232.dp,
-                modifier = Modifier.fillMaxWidth().height(190.dp),
-                itemSpacing = 12.dp,
+                preferredItemWidth = (w + 16).dp,
+                modifier = Modifier.fillMaxWidth().height((h + 52).dp),
+                itemSpacing = 6.dp,
                 contentPadding = PaddingValues(horizontal = 20.dp),
             ) { i ->
                 val kind = set.kinds[i]
                 androidx.compose.foundation.layout.Column(
-                    Modifier
-                        .fillMaxHeight()
-                        .maskClip(RoundedCornerShape(28.dp))
-                        .background(Color(0xFF141414))
-                        .clickable { set.pick(i); vc.close() },
+                    Modifier.fillMaxHeight().maskClip(RoundedCornerShape(28.dp)).clickable { set.pick(i); vc.close() },
                 ) {
-                    WidgetImage(kind, Modifier.weight(1f).fillMaxWidth().padding(14.dp), radius = 18.dp)
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        WidgetImage(kind, Modifier.size(kind.wDp.dp, kind.hDp.dp), radius = 26.dp, aod = true)
+                    }
                     Row(
-                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                        Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text(kind.label.uppercase(), style = wMono(10, Color(0xFFF2F2EE), PagerFontWeight.Bold, 1.2f))
+                        // the design's own name (the screen already says which widget), then its size
                         Text(
-                            if (i == set.selected) "IN USE · ${kind.size}" else kind.size,
-                            style = wMono(10, Color(0xFFA6ABAE), PagerFontWeight.Bold, 1.2f),
+                            kind.short, style = wMono(10, Color(0xFFF2F2EE), PagerFontWeight.Bold, 1.2f), maxLines = 1,
+                        )
+                        Text(
+                            if (i == set.selected) "● ${kind.size}" else kind.size,
+                            style = wMono(10, if (i == set.selected) Color(0xFFF2F2EE) else Color(0xFF8E9396), PagerFontWeight.Bold, 1.2f),
+                            maxLines = 1,
                         )
                     }
                 }

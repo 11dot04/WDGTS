@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.wdgts.core.Render
 import com.wdgts.f1.F1Widget
 import com.wdgts.hud.HudWidget
 import com.wdgts.music.MusicDepthWidget
@@ -187,18 +188,21 @@ fun WidgetImage(
     ink: Int? = null,
     /** Draw it at this size in dp instead of the kind's own, and show it at exactly that size (no scaling). */
     drawDp: Pair<Float, Float>? = null,
+    /** Draw it as an always-on display would: outlines, black and white, no backdrop (for the variants panel). */
+    aod: Boolean = false,
 ) {
     val c = LocalContext.current
     val density = LocalDensity.current.density
     // Widgets are drawn for a wallpaper and follow the phone's light or dark, not the app's: the backdrop does the same.
     val sysDark = (c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
     val back = if (sysDark) Color(0xFF0C0C0C) else Color(0xFFF3F1EA)
-    val effInk: Int? = ink ?: if (kind.drawInk != null) (if (back.luminance() > 0.5f) HudInk.DARK else HudInk.LIGHT) else null
+    val effInk: Int? = if (aod) (if (kind.drawInk != null) HudInk.LIGHT else null)
+    else ink ?: if (kind.drawInk != null) (if (back.luminance() > 0.5f) HudInk.DARK else HudInk.LIGHT) else null
     val dw = drawDp?.first ?: kind.wDp.toFloat()
     val dh = drawDp?.second ?: kind.hDp.toFloat()
     var bmp by remember(kind.id) { mutableStateOf<ImageBitmap?>(null) }
     val tick = Preview.tick
-    LaunchedEffect(kind.id, tick, effInk, dw, dh) {
+    LaunchedEffect(kind.id, tick, effInk, dw, dh, aod) {
         // The widget itself is redrawn first; wait a moment so the picture agrees with it.
         if (bmp != null) delay(300)
         val w = (dw * density).toInt()
@@ -207,7 +211,8 @@ fun WidgetImage(
         val b = withContext(Dispatchers.Default) {
             runCatching {
                 val di = kind.drawInk
-                (if (effInk != null && di != null) di(app, w, h, effInk) else kind.draw(app, w, h)).asImageBitmap()
+                val draw = { (if (effInk != null && di != null) di(app, w, h, effInk) else kind.draw(app, w, h)).asImageBitmap() }
+                if (aod) Render.withAod(draw) else draw()
             }.getOrNull()
         }
         if (b != null) bmp = b
@@ -217,9 +222,12 @@ fun WidgetImage(
         val fitW = if (maxWidth / maxHeight > r) maxHeight * r else maxWidth
         val fitH = fitW / r
         val shape = RoundedCornerShape(radius)
-        Box(if (plain) Modifier.size(fitW, fitH).clip(shape) else Modifier.size(fitW, fitH).clip(shape).background(back)) {
+        Box(if (plain || aod) Modifier.size(fitW, fitH).clip(shape) else Modifier.size(fitW, fitH).clip(shape).background(back)) {
             val shown = bmp
-            if (shown != null) Image(shown, kind.label, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+            if (shown != null) Image(
+                shown, kind.label, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds,
+                colorFilter = if (aod) androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) }) else null,
+            )
         }
     }
 }
@@ -590,9 +598,12 @@ fun PreviewStage(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            if (kind != null) {
-                                LiveDot()
-                                Text("LIVE · ${kind.size}", style = wMono(10, tint.soft, FontWeight.Bold, 1.4f))
+                            // the way into the variants panel (the same as pulling the poster down); nothing on a screen with one variant
+                            if (vc != null && vc.available && (vc.fraction) < 0.5f) {
+                                Text(
+                                    "VARIANTS ↓", style = wMono(10, tint.ink, FontWeight.Bold, 1.4f),
+                                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable { vc.open() }.padding(horizontal = 6.dp, vertical = 8.dp),
+                                )
                             }
                         }
                         // with the variants panel down, the way out of it is here, in thumb's reach, not up in its own corner
@@ -627,7 +638,7 @@ fun PreviewStage(
                     }
 
                     // the switcher: beside a narrow widget, above a wide one
-                    if (kind != null && kinds.size > 1 && lineK == null) {
+                    if (kind != null && kinds.size > 1 && lineK == null && vc == null) {
                         FlowRow(
                             Modifier.pageSlide(3).offset(x = 20.dp, y = (if (narrow) yR else yR - 34f).dp).width((if (narrow) xR - 36f else w - 40f).coerceAtLeast(60f).dp),
                             horizontalArrangement = Arrangement.spacedBy(5.dp),

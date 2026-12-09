@@ -537,26 +537,26 @@ val LocalSheet = compositionLocalOf<SheetControl?> { null }
 val LocalPageAway = staticCompositionLocalOf<(() -> Float)?> { null }
 
 /**
- * For the pieces of a poster that come in with a swipe: each chases the page's own movement on its own spring, so they arrive
- * one after another ([order] 0 first) and settle with a little bounce. The page itself is held still by the pager; only the
- * pieces that call this move. Off the pager it does nothing.
+ * For the pieces of a poster that come in with a swipe. Each piece is placed from the pager's own position, so it is as smooth
+ * as the pager and the same piece on neighbouring pages is always the same distance apart. A piece moves with the page, a
+ * little ahead of it ([lead] above 0: it arrives early and eases in) or a little behind it (below 0: it trails, then catches
+ * up), so the pieces have slightly different curves. The title must not lead or trail: it is wider than the screen, and any
+ * other curve would put two titles over each other. Off the pager it does nothing.
  */
 @Composable
 fun Modifier.pageSlide(order: Int): Modifier {
     val away = LocalPageAway.current ?: return this
-    val latest = androidx.compose.runtime.rememberUpdatedState(away)
-    val lag = remember { Animatable(0f) }
-    val spec = remember(order) {
-        spring<Float>(dampingRatio = (0.74f - 0.05f * order).coerceAtLeast(0.5f), stiffness = (560f - 100f * order).coerceAtLeast(200f))
-    }
-    LaunchedEffect(Unit) {
-        androidx.compose.runtime.snapshotFlow { latest.value() }.collectLatest { lag.animateTo(it, spec) }
-    }
+    val lead = PageLeads.getOrElse(order) { 0f }
     return this.graphicsLayer {
-        translationX = -lag.value * size.width
-        alpha = (1f - 0.8f * kotlin.math.abs(lag.value)).coerceIn(0f, 1f)
+        val a = away()
+        val k = 1f + lead * (1f - kotlin.math.abs(a)).coerceAtLeast(0f)
+        translationX = -a * k * size.width
+        alpha = (1f - 0.7f * kotlin.math.abs(a)).coerceIn(0f, 1f)
     }
 }
+
+/** How far each piece leads (+) or trails (-) the page: title, widget, numbers, variant chips. */
+private val PageLeads = listOf(0f, 0.30f, -0.22f, -0.36f)
 
 /** For the pieces that stay where they are on every page (the top line): no slide, only a cross-fade as the page changes. */
 @Composable
@@ -599,6 +599,9 @@ class VariantsControl(private val anim: Animatable<Float, AnimationVector1D>, pr
     }
 
     fun close() = settle(-2000f)
+
+    /** Opens the panel as a pull-down would, for the label that does the same. */
+    fun open() = settle(2000f)
 }
 
 val LocalVariants = compositionLocalOf<VariantsControl?> { null }
@@ -1072,7 +1075,7 @@ fun WChips(options: List<String>, selected: Int, onPick: (Int) -> Unit) {
                             options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                             else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                         },
-                        colors = ToggleButtonDefaults.colors(
+                        colors = ToggleButtonDefaults.toggleButtonColors(
                             containerColor = p.paper, contentColor = p.ink,
                             checkedContainerColor = p.acid, checkedContentColor = p.onAcid,
                         ),
