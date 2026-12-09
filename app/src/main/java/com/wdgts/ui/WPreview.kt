@@ -492,6 +492,11 @@ fun PreviewStage(
     val kind = if (kinds.isEmpty()) null else kinds[sel.coerceIn(0, kinds.lastIndex)]
     val plan = remember(title) { posterPlan(title.orEmpty()) }
     val m = rememberPosterMetrics()
+    val vc = LocalVariants.current
+    var pullingVariants by remember { mutableStateOf(false) }
+    val pageActive = LocalPageActive.current
+    // the page on screen tells the panel which variants it has and which is showing
+    if (vc != null && pageActive) SideEffect { vc.set = VariantSet(kinds, sel) { sel = it } }
     val openFlag = { ctl?.fraction ?: 0f }
     val showBig by remember { derivedStateOf { openFlag() < 0.6f } }
     val showSmall by remember { derivedStateOf { openFlag() > 0.4f } }
@@ -501,8 +506,17 @@ fun PreviewStage(
             // pulling anywhere on the poster, the widget included, opens the sheet; pulling the header down closes it
             orientation = Orientation.Vertical,
             enabled = ctl != null,
-            state = rememberDraggableState { ctl?.dragBy(it) },
-            onDragStopped = { ctl?.settle(it) },
+            state = rememberDraggableState { dy ->
+                // pulling down on a closed poster brings the variants panel down over it (if there is more than one variant)
+                val sheetClosed = (ctl?.fraction ?: 0f) <= 0.001f
+                if (vc != null && vc.available && sheetClosed && (dy > 0f || vc.fraction > 0.001f)) {
+                    pullingVariants = true
+                    vc.dragBy(dy)
+                } else ctl?.dragBy(dy)
+            },
+            onDragStopped = { v ->
+                if (pullingVariants) { pullingVariants = false; vc?.settle(v) } else ctl?.settle(v)
+            },
         ),
     ) {
         val w = maxWidth.value
@@ -557,7 +571,8 @@ fun PreviewStage(
         SideEffect { ctl?.dockPx = with(density) { dockDp.dp.toPx() } }
 
         // the atmosphere, and the ink a see-through widget (the HUD) writes in on it: dark where the gradient is light
-        Box(Modifier.fillMaxSize().posterBackdrop(hueFor(title), p.dark))
+        // on a page of the widget pager the backdrop is drawn once behind all the pages, so it can flow from one hue to the next
+        if (!LocalSharedBackdrop.current) Box(Modifier.fillMaxSize().posterBackdrop(hueFor(title), p.dark))
         val widgetInk: Int? = if (kind?.drawInk != null) {
             val fx = ((xR + wR / 2f) / w).coerceIn(0f, 1f)
             val fy = ((yR + hR / 2f) / h).coerceIn(0f, 1f)

@@ -523,6 +523,44 @@ class SheetControl(private val anim: Animatable<Float, AnimationVector1D>, priva
 
 val LocalSheet = compositionLocalOf<SheetControl?> { null }
 
+/** True while a screen is one page of the widget pager: the backdrop is drawn once behind all the pages, so a page paints none of its own. */
+val LocalSharedBackdrop = compositionLocalOf { false }
+
+/** Whether this page is the one on screen (the others only exist while a swipe is in flight). */
+val LocalPageActive = compositionLocalOf { true }
+
+/** Lets a page tell the pager its sheet is open, so a sideways drag inside the sheet does not turn the page. */
+val LocalPagerGate = staticCompositionLocalOf<androidx.compose.runtime.MutableState<Boolean>?> { null }
+
+/** The variants of the page on screen, for the panel that is pulled down over the poster; [pick] chooses one. */
+class VariantSet(val kinds: List<WidgetKind>, val selected: Int, val pick: (Int) -> Unit)
+
+/** The variants panel: 0 closed, 1 pulled all the way down. The poster slides down by [panelPx] to uncover it. */
+class VariantsControl(private val anim: Animatable<Float, AnimationVector1D>, private val scope: CoroutineScope) {
+    val fraction: Float get() = anim.value
+    var panelPx by mutableFloatStateOf(1f)
+    var set by mutableStateOf<VariantSet?>(null)
+    val available: Boolean get() = (set?.kinds?.size ?: 0) > 1
+
+    /** A drag of [dy] px (down is positive) moves the poster with the finger. */
+    fun dragBy(dy: Float) {
+        scope.launch { anim.snapTo((anim.value + dy / panelPx).coerceIn(0f, 1f)) }
+    }
+
+    fun settle(velocity: Float) {
+        val target = when {
+            velocity > 600f -> 1f
+            velocity < -600f -> 0f
+            else -> if (anim.value > 0.5f) 1f else 0f
+        }
+        scope.launch { anim.animateTo(target, spring(dampingRatio = 0.88f, stiffness = 380f)) }
+    }
+
+    fun close() = settle(-2000f)
+}
+
+val LocalVariants = compositionLocalOf<VariantsControl?> { null }
+
 /** What the poster's back arrow does. */
 val LocalOnBack = staticCompositionLocalOf<() -> Unit> { {} }
 
@@ -545,13 +583,23 @@ fun WSubFrame(
     val scroll = rememberScrollState()
     val sheetOpen by remember { derivedStateOf { anim.value > 0.5f } }
 
+    val variants = LocalVariants.current
+    val pageActive = LocalPageActive.current
+    val gate = LocalPagerGate.current
+    LaunchedEffect(pageActive, gate) {
+        // only the page on screen speaks for the pager: while its sheet is open the pager does not take sideways drags
+        androidx.compose.runtime.snapshotFlow { sheetOpen }.collect { if (pageActive) gate?.value = it }
+    }
     PredictiveBackHandler { events ->
         try {
             events.collect { e ->
-                gesture = e.progress
-                fromRight = e.swipeEdge == BackEventCompat.EDGE_RIGHT
+                // with the variants panel open, back closes it instead of leaving the screen
+                if (variants == null || variants.fraction < 0.01f) {
+                    gesture = e.progress
+                    fromRight = e.swipeEdge == BackEventCompat.EDGE_RIGHT
+                }
             }
-            onBack()
+            if (variants != null && variants.fraction > 0.01f) variants.close() else onBack()
         } catch (c: CancellationException) {
             gesture = 0f
             throw c
@@ -596,7 +644,7 @@ fun WSubFrame(
                 shape = RoundedCornerShape((32f * g).dp)
                 clip = true
             }
-            .background(p.paper),
+            .background(if (LocalSharedBackdrop.current) Color.Transparent else p.paper),
     ) {
         val screenPx = constraints.maxHeight.toFloat()
         SideEffect { control.screenPx = screenPx }

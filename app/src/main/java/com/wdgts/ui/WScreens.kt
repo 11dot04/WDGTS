@@ -18,6 +18,30 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.carousel.HorizontalUncontainedCarousel
+import androidx.compose.material3.carousel.rememberCarouselState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight as PagerFontWeight
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -111,8 +135,10 @@ private fun Navigator(ssTick: Int) {
         origin = TransformOrigin(at.x / view.width.coerceAtLeast(1), at.y / view.height.coerceAtLeast(1))
         screen = s
     }
+    // the widget screens are the pages of one pager: paging between them is not a screen change, so only the page moves
+    val key = if (screen in PagerScreens) Screen.Hud else screen
     AnimatedContent(
-        targetState = screen,
+        targetState = key,
         transitionSpec = {
             val toHome = targetState == Screen.Home
             (fadeIn(WMotion.effects()) + scaleIn(WMotion.spatial(), initialScale = if (toHome) 1.04f else 0.86f, transformOrigin = origin)) togetherWith
@@ -124,23 +150,161 @@ private fun Navigator(ssTick: Int) {
         val go = { to: Screen -> screen = to }
         when (s) {
             Screen.Home -> WHome(open)
-            Screen.Hud -> HudScreen(home, go)
+            Screen.Hud -> WidgetPager(screen, { screen = it }, home, go)
             Screen.ChipApps -> ChipAppsScreen { screen = Screen.Hud }
             Screen.HudComplications -> HudComplicationsScreen({ screen = Screen.Hud }, { screen = it })
             Screen.HudTest -> HudTestScreen { screen = Screen.Hud }
             Screen.HudRemote -> HudRemoteScreen { screen = Screen.Hud }
             Screen.HudRank -> HudRankScreen(home)
-            Screen.Breathe -> BreatheScreen(home)
-            Screen.Panchang -> PanchangScreen(home)
-            Screen.Streaks -> StreaksScreen(home)
-            Screen.Countdown -> CountdownScreen(home)
-            Screen.Sports -> SportsScreen(home)
-            Screen.Music -> MusicScreen(home, go)
-            Screen.Study -> StudyScreen(home)
-            Screen.Wiki -> WikiScreen(home)
             Screen.Gallery -> GalleryScreen(home)
             Screen.Connections -> ConnectionsScreen(ssTick, home)
             Screen.Look -> LookScreen(home)
+            // the rest are pages of the pager and never the key
+            else -> Unit
+        }
+    }
+}
+
+/** The widget screens, in the order the pager swipes through them. */
+private val PagerScreens = listOf(Screen.Hud, Screen.Breathe, Screen.Panchang, Screen.Streaks, Screen.Countdown, Screen.Sports, Screen.Music, Screen.Study, Screen.Wiki)
+
+/** The title each page passes to its poster; its hue is looked up by it. */
+private val PagerTitles = listOf("HUD", "Breathe", "Panchang", "Streaks", "Countdown", "Sports", "Music", "Study", "Wikipedia")
+
+/** How tall the variants panel is under the status bar (dp): its label row and the carousel. */
+private const val VARIANTS_PANEL_DP = 258
+
+/** The hue [f] of the way from [a] to [b], going the short way round the wheel. */
+private fun lerpHue(a: Float, b: Float, f: Float): Float {
+    val d = ((b - a) % 360f + 540f) % 360f - 180f
+    return ((a + d * f) % 360f + 360f) % 360f
+}
+
+/**
+ * Left and right page through the widgets. The backdrop is drawn once behind the pages and its hue follows the swipe, so the
+ * colours flow while each page's contents slide (and thin out as they leave). Pulling down on a poster slides the whole
+ * screen down, as a card with rounded top corners, over a black panel that holds the page's variants.
+ */
+@Composable
+private fun WidgetPager(current: Screen, onPage: (Screen) -> Unit, home: () -> Unit, go: (Screen) -> Unit) {
+    val p = LocalW.current
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val pager = rememberPagerState(initialPage = PagerScreens.indexOf(current).coerceAtLeast(0)) { PagerScreens.size }
+    // a page turned: that is now the open screen (so it is what back, and a restart, remember)
+    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { onPage(PagerScreens[it]) } }
+    // a screen opened another widget screen (a link inside a page): turn to it
+    LaunchedEffect(current) {
+        val i = PagerScreens.indexOf(current)
+        if (i >= 0 && i != pager.targetPage) pager.animateScrollToPage(i)
+    }
+    val gate = remember { androidx.compose.runtime.mutableStateOf(false) }
+    val vAnim = remember { Animatable(0f) }
+    val vc = remember { VariantsControl(vAnim, scope) }
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val panelDp = statusTop + VARIANTS_PANEL_DP.dp
+    SideEffect { vc.panelPx = with(density) { panelDp.toPx() } }
+
+    val pos = pager.currentPage + pager.currentPageOffsetFraction
+    val i0 = kotlin.math.floor(pos).toInt().coerceIn(0, PagerScreens.lastIndex)
+    val i1 = (i0 + 1).coerceAtMost(PagerScreens.lastIndex)
+    val hue = lerpHue(hueFor(PagerTitles[i0]), hueFor(PagerTitles[i1]), (pos - i0).coerceIn(0f, 1f))
+
+    // read through derived state, so the pages are not recomposed on every frame of a pull
+    val panelShown by remember { androidx.compose.runtime.derivedStateOf { vAnim.value > 0.001f } }
+    val pagerLocked by remember { androidx.compose.runtime.derivedStateOf { gate.value || vAnim.value >= 0.01f } }
+
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        if (panelShown) VariantsPanel(vc, Modifier.height(panelDp))
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val v = vAnim.value
+                    translationY = vc.panelPx * v
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = (32f * v).dp, topEnd = (32f * v).dp)
+                    clip = true
+                }
+                .posterBackdrop(hue, p.dark),
+        ) {
+            CompositionLocalProvider(LocalSharedBackdrop provides true, LocalPagerGate provides gate, LocalVariants provides vc) {
+                HorizontalPager(
+                    state = pager,
+                    modifier = Modifier.fillMaxSize(),
+                    beyondViewportPageCount = 0,
+                    // not while the sheet is open (the sheet's own drags), nor while the variants panel is down
+                    userScrollEnabled = !pagerLocked,
+                ) { page ->
+                    val away = ((pager.currentPage - page) + pager.currentPageOffsetFraction)
+                    CompositionLocalProvider(LocalPageActive provides (page == pager.currentPage)) {
+                        Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - 0.55f * kotlin.math.abs(away).coerceAtMost(1f) }) {
+                            when (PagerScreens[page]) {
+                                Screen.Hud -> HudScreen(home, go)
+                                Screen.Breathe -> BreatheScreen(home)
+                                Screen.Panchang -> PanchangScreen(home)
+                                Screen.Streaks -> StreaksScreen(home)
+                                Screen.Countdown -> CountdownScreen(home)
+                                Screen.Sports -> SportsScreen(home)
+                                Screen.Music -> MusicScreen(home, go)
+                                Screen.Study -> StudyScreen(home)
+                                Screen.Wiki -> WikiScreen(home)
+                                else -> Unit
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The black panel behind the poster: the page's variants in an uncontained carousel (items keep their size, the next one peeks in). Tap one to use it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VariantsPanel(vc: VariantsControl, modifier: Modifier) {
+    val set = vc.set
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    androidx.compose.foundation.layout.Column(modifier.fillMaxWidth().padding(top = top)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("VARIANTS · ${set?.kinds?.size ?: 0}", style = wMono(11, Color(0xFFF2F2EE), PagerFontWeight.Bold, 1.4f))
+            Text(
+                "CLOSE ↑", style = wMono(11, Color(0xFFA6ABAE), PagerFontWeight.Bold, 1.4f),
+                modifier = Modifier.clickable { vc.close() },
+            )
+        }
+        if (set != null) {
+            val state = rememberCarouselState { set.kinds.size }
+            HorizontalUncontainedCarousel(
+                state = state,
+                itemWidth = 232.dp,
+                modifier = Modifier.fillMaxWidth().height(190.dp),
+                itemSpacing = 12.dp,
+                contentPadding = PaddingValues(horizontal = 20.dp),
+            ) { i ->
+                val kind = set.kinds[i]
+                androidx.compose.foundation.layout.Column(
+                    Modifier
+                        .fillMaxHeight()
+                        .maskClip(RoundedCornerShape(28.dp))
+                        .background(Color(0xFF141414))
+                        .clickable { set.pick(i); vc.close() },
+                ) {
+                    WidgetImage(kind, Modifier.weight(1f).fillMaxWidth().padding(14.dp), radius = 18.dp)
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(kind.label.uppercase(), style = wMono(10, Color(0xFFF2F2EE), PagerFontWeight.Bold, 1.2f))
+                        Text(
+                            if (i == set.selected) "IN USE · ${kind.size}" else kind.size,
+                            style = wMono(10, Color(0xFFA6ABAE), PagerFontWeight.Bold, 1.2f),
+                        )
+                    }
+                }
+            }
         }
     }
 }
