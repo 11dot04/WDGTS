@@ -25,9 +25,23 @@ object Render {
         return w.roundToInt().coerceAtLeast(1) to h.roundToInt().coerceAtLeast(1)
     }
 
+    private val aodFlag = ThreadLocal<Boolean>()
+
+    /** The canvas to draw a widget on: the normal one, or while [withAod] is on this thread, the always-on-display one. */
+    fun canvasFor(b: Bitmap): Canvas =
+        if (aodFlag.get() == true) AodCanvas(b, android.content.res.Resources.getSystem().displayMetrics.density) else Canvas(b)
+
+    fun setAod(on: Boolean) = aodFlag.set(on)
+
+    /** Everything drawn through [bitmap] inside [block] (on this thread) comes out as an always-on display would draw it. */
+    inline fun <T> withAod(block: () -> T): T {
+        setAod(true)
+        try { return block() } finally { setAod(false) }
+    }
+
     inline fun bitmap(w: Int, h: Int, block: Canvas.() -> Unit): Bitmap {
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        Canvas(b).block()
+        canvasFor(b).block()
         return b
     }
 }
