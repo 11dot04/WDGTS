@@ -1072,7 +1072,7 @@ fun WChips(options: List<String>, selected: Int, onPick: (Int) -> Unit) {
                             options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                             else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                         },
-                        colors = ToggleButtonDefaults.toggleButtonColors(
+                        colors = ToggleButtonDefaults.colors(
                             containerColor = p.paper, contentColor = p.ink,
                             checkedContainerColor = p.acid, checkedContentColor = p.onAcid,
                         ),
