@@ -165,11 +165,11 @@ private fun Navigator(ssTick: Int) {
     }
 }
 
-/** The widget screens, in the order the pager swipes through them. */
-private val PagerScreens = listOf(Screen.Hud, Screen.Breathe, Screen.Panchang, Screen.Streaks, Screen.Countdown, Screen.Sports, Screen.Music, Screen.Study, Screen.Wiki)
+/** The widget screens, in the order the pager swipes through them: round the colour wheel, so a swipe is never a jump in colour. */
+private val PagerScreens = listOf(Screen.Sports, Screen.Breathe, Screen.Panchang, Screen.Wiki, Screen.Hud, Screen.Countdown, Screen.Music, Screen.Study, Screen.Streaks)
 
 /** The title each page passes to its poster; its hue is looked up by it. */
-private val PagerTitles = listOf("HUD", "Breathe", "Panchang", "Streaks", "Countdown", "Sports", "Music", "Study", "Wikipedia")
+private val PagerTitles = listOf("Sports", "Breathe", "Panchang", "Wikipedia", "HUD", "Countdown", "Music", "Study", "Streaks")
 
 /** How tall the variants panel is under the status bar (dp): its label row and the carousel. */
 private const val VARIANTS_PANEL_DP = 258
@@ -214,6 +214,20 @@ private fun WidgetPager(current: Screen, onPage: (Screen) -> Unit, home: () -> U
     val panelShown by remember { androidx.compose.runtime.derivedStateOf { vAnim.value > 0.001f } }
     val pagerLocked by remember { androidx.compose.runtime.derivedStateOf { gate.value || vAnim.value >= 0.01f } }
 
+    // The black panel is under the status bar: its icons go light while the panel is down, and back to the app's own after.
+    val view = LocalView.current
+    LaunchedEffect(view, p.dark) {
+        val window = (view.context as? android.app.Activity)?.window ?: return@LaunchedEffect
+        val controller = androidx.core.view.WindowCompat.getInsetsController(window, view)
+        snapshotFlow { vAnim.value > 0.25f }.collect { down -> controller.isAppearanceLightStatusBars = if (down) false else !p.dark }
+    }
+    androidx.compose.runtime.DisposableEffect(view, p.dark) {
+        onDispose {
+            val window = (view.context as? android.app.Activity)?.window
+            if (window != null) androidx.core.view.WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !p.dark
+        }
+    }
+
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (panelShown) VariantsPanel(vc, Modifier.height(panelDp))
         Box(
@@ -222,7 +236,9 @@ private fun WidgetPager(current: Screen, onPage: (Screen) -> Unit, home: () -> U
                 .graphicsLayer {
                     val v = vAnim.value
                     translationY = vc.panelPx * v
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = (32f * v).dp, topEnd = (32f * v).dp)
+                    // the spring settles a little past 0 on the way up: a negative corner is a crash, so never below 0
+                    val r = (32f * v).coerceAtLeast(0f)
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = r.dp, topEnd = r.dp)
                     clip = true
                 }
                 .posterBackdrop(hue, p.dark),
@@ -235,9 +251,11 @@ private fun WidgetPager(current: Screen, onPage: (Screen) -> Unit, home: () -> U
                     // not while the sheet is open (the sheet's own drags), nor while the variants panel is down
                     userScrollEnabled = !pagerLocked,
                 ) { page ->
-                    val away = ((pager.currentPage - page) + pager.currentPageOffsetFraction)
-                    CompositionLocalProvider(LocalPageActive provides (page == pager.currentPage)) {
-                        Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - 0.55f * kotlin.math.abs(away).coerceAtMost(1f) }) {
+                    // how far this page is from the one on screen; read lazily, so a swipe does not recompose anything
+                    val away = { (pager.currentPage - page) + pager.currentPageOffsetFraction }
+                    CompositionLocalProvider(LocalPageActive provides (page == pager.currentPage), LocalPageAway provides away) {
+                        // the pager slides the page; this holds it still, so each piece can come in on its own spring
+                        Box(Modifier.fillMaxSize().graphicsLayer { translationX = away() * size.width }) {
                             when (PagerScreens[page]) {
                                 Screen.Hud -> HudScreen(home, go)
                                 Screen.Breathe -> BreatheScreen(home)
@@ -265,16 +283,10 @@ private fun VariantsPanel(vc: VariantsControl, modifier: Modifier) {
     val set = vc.set
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     androidx.compose.foundation.layout.Column(modifier.fillMaxWidth().padding(top = top)) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text("VARIANTS · ${set?.kinds?.size ?: 0}", style = wMono(11, Color(0xFFF2F2EE), PagerFontWeight.Bold, 1.4f))
-            Text(
-                "CLOSE ↑", style = wMono(11, Color(0xFFA6ABAE), PagerFontWeight.Bold, 1.4f),
-                modifier = Modifier.clickable { vc.close() },
-            )
-        }
+        Text(
+            "VARIANTS · ${set?.kinds?.size ?: 0}", style = wMono(11, Color(0xFFF2F2EE), PagerFontWeight.Bold, 1.4f),
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+        )
         if (set != null) {
             val state = rememberCarouselState { set.kinds.size }
             HorizontalUncontainedCarousel(

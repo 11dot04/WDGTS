@@ -49,6 +49,13 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.ToggleButtonDefaults
+import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -119,6 +126,7 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.compositionLocalOf
@@ -195,7 +203,8 @@ class PressCornerShape(private val tl: Dp, private val tr: Dp, private val br: D
         val full = min(size.width, size.height) / 2f
         fun r(d: Dp): CornerRadius {
             val from = with(density) { d.toPx() }.coerceAtMost(full)
-            val v = from + (full - from) * t
+            // a spring can swing t a little past 0 and 1: never a negative radius
+            val v = (from + (full - from) * t).coerceIn(0f, full)
             return CornerRadius(v, v)
         }
         return Outline.Rounded(RoundRect(0f, 0f, size.width, size.height, r(tl), r(tr), r(br), r(bl)))
@@ -479,11 +488,11 @@ fun Modifier.fadeEdges(top: Dp = 0.dp, bottom: Dp = 0.dp): Modifier = this
 /** Each widget has its own hue; the app's own screens share a quiet blue. */
 fun hueFor(title: String?): Float = when (title?.lowercase()) {
     "panchang" -> 195f
-    "streaks" -> 28f
-    "countdown" -> 255f
+    "streaks" -> 22f
+    "countdown" -> 262f
     "sports" -> 140f
-    "music" -> 322f
-    "study" -> 352f
+    "music" -> 303f
+    "study" -> 343f
     "wikipedia" -> 215f
     "breathe" -> 168f
     "hud", "complications", "test", "chips", "ranking", "remote" -> 218f
@@ -523,6 +532,38 @@ class SheetControl(private val anim: Animatable<Float, AnimationVector1D>, priva
 }
 
 val LocalSheet = compositionLocalOf<SheetControl?> { null }
+
+/** How far this page is from being the one on screen, in pages: 0 at rest, -1 one page to the right, +1 one to the left. Null off the pager. */
+val LocalPageAway = staticCompositionLocalOf<(() -> Float)?> { null }
+
+/**
+ * For the pieces of a poster that come in with a swipe: each chases the page's own movement on its own spring, so they arrive
+ * one after another ([order] 0 first) and settle with a little bounce. The page itself is held still by the pager; only the
+ * pieces that call this move. Off the pager it does nothing.
+ */
+@Composable
+fun Modifier.pageSlide(order: Int): Modifier {
+    val away = LocalPageAway.current ?: return this
+    val latest = androidx.compose.runtime.rememberUpdatedState(away)
+    val lag = remember { Animatable(0f) }
+    val spec = remember(order) {
+        spring<Float>(dampingRatio = (0.74f - 0.05f * order).coerceAtLeast(0.5f), stiffness = (560f - 100f * order).coerceAtLeast(200f))
+    }
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { latest.value() }.collectLatest { lag.animateTo(it, spec) }
+    }
+    return this.graphicsLayer {
+        translationX = -lag.value * size.width
+        alpha = (1f - 0.8f * kotlin.math.abs(lag.value)).coerceIn(0f, 1f)
+    }
+}
+
+/** For the pieces that stay where they are on every page (the top line): no slide, only a cross-fade as the page changes. */
+@Composable
+fun Modifier.pageHold(): Modifier {
+    val away = LocalPageAway.current ?: return this
+    return this.graphicsLayer { alpha = (1f - kotlin.math.abs(away())).coerceIn(0f, 1f) }
+}
 
 /** True while a screen is one page of the widget pager: the backdrop is drawn once behind all the pages, so a page paints none of its own. */
 val LocalSharedBackdrop = compositionLocalOf { false }
@@ -971,8 +1012,14 @@ fun WPick(options: List<String>, selected: Int, onPick: (Int) -> Unit) {
             val on = i == selected
             val corners = groupCorners(i, options.size)
             val source = remember { MutableInteractionSource() }
-            val t = pressMorph(source)
-            val shape = PressCornerShape(corners[0], corners[1], corners[2], corners[3], t)
+            val press = pressMorph(source)
+            // the picked row opens to a full pill and the one it replaces springs back to its place in the stack
+            val pill by animateFloatAsState(
+                targetValue = if (on) 1f else 0f,
+                animationSpec = if (WMotion.enabled) spring(dampingRatio = 0.6f, stiffness = 420f) else snap(),
+                label = "pickPill",
+            )
+            val shape = PressCornerShape(corners[0], corners[1], corners[2], corners[3], maxOf(press, pill))
             val ring by animateColorAsState(if (on) p.acid else Color.Transparent, label = "pickRing")
             Row(
                 Modifier.fillMaxWidth().clip(shape).background(p.paper).border(1.5.dp, ring, shape)
@@ -986,7 +1033,7 @@ fun WPick(options: List<String>, selected: Int, onPick: (Int) -> Unit) {
                         .border(if (on) 0.dp else 1.5.dp, p.line, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (on) Canvas(Modifier.size(12.dp)) {
+                    if (pill > 0.02f) Canvas(Modifier.size(12.dp).graphicsLayer { scaleX = pill.coerceAtLeast(0f); scaleY = pill.coerceAtLeast(0f) }) {
                         val w = size.width
                         drawLine(p.onAcid, Offset(w * 0.10f, w * 0.55f), Offset(w * 0.40f, w * 0.85f), strokeWidth = 3.5f, cap = StrokeCap.Round)
                         drawLine(p.onAcid, Offset(w * 0.40f, w * 0.85f), Offset(w * 0.92f, w * 0.18f), strokeWidth = 3.5f, cap = StrokeCap.Round)
@@ -997,11 +1044,43 @@ fun WPick(options: List<String>, selected: Int, onPick: (Int) -> Unit) {
     }
 }
 
-/** Single choice from a list of short labels, as wrapping chips. */
+/**
+ * Single choice from a list of short labels: a connected button group (Material 3 Expressive toggle buttons, the picked one
+ * morphing to a full pill). If the labels would not fit in one row, the options are the vertical list of [WPick] instead.
+ */
 @Composable
 fun WChips(options: List<String>, selected: Int, onPick: (Int) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        options.forEachIndexed { i, o -> WChip(o, i == selected) { onPick(i) } }
+    val p = LocalW.current
+    val view = LocalView.current
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val labelStyle = wBody(14, 700)
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val padding = 16f
+        val need = options.sumOf { measurer.measure(it, labelStyle, maxLines = 1).size.width.toDouble() }.toFloat() / density.density +
+            options.size * 2 * padding + (options.size - 1) * 2f
+        if (need <= maxWidth.value) {
+            Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+                options.forEachIndexed { i, o ->
+                    val on = i == selected
+                    ToggleButton(
+                        checked = on,
+                        onCheckedChange = { view.tick(); onPick(i) },
+                        modifier = Modifier.height(48.dp).semantics { role = Role.RadioButton },
+                        shapes = when (i) {
+                            0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
+                            options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
+                            else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
+                        },
+                        colors = ToggleButtonDefaults.toggleButtonColors(
+                            containerColor = p.paper, contentColor = p.ink,
+                            checkedContainerColor = p.acid, checkedContentColor = p.onAcid,
+                        ),
+                        contentPadding = PaddingValues(horizontal = padding.dp),
+                    ) { Text(o, style = wBody(14, 700, if (on) p.onAcid else p.ink), maxLines = 1) }
+                }
+            }
+        } else WPick(options, selected, onPick)
     }
 }
 

@@ -585,7 +585,8 @@ fun PreviewStage(
                 Box(Modifier.fillMaxSize().graphicsLayer { alpha = (1f - 2f * openFlag()).coerceIn(0f, 1f) }) {
                     // the top line: what it is, and the way into the settings
                     Row(
-                        Modifier.fillMaxWidth().padding(top = (status + 14f).dp, start = 20.dp, end = 20.dp),
+                        // the same place on every page: it only cross-fades when the page changes
+                        Modifier.pageHold().fillMaxWidth().padding(top = (status + 14f).dp, start = 20.dp, end = 20.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -594,9 +595,13 @@ fun PreviewStage(
                                 Text("LIVE · ${kind.size}", style = wMono(10, tint.soft, FontWeight.Bold, 1.4f))
                             }
                         }
+                        // with the variants panel down, the way out of it is here, in thumb's reach, not up in its own corner
+                        val variantsDown = (vc?.fraction ?: 0f) > 0.5f
                         Text(
-                            "SETTINGS ↑", style = wMono(10, tint.ink, FontWeight.Bold, 1.4f),
-                            modifier = Modifier.clip(RoundedCornerShape(50)).clickable { ctl?.open() }.padding(horizontal = 6.dp, vertical = 8.dp),
+                            if (variantsDown) "CLOSE ↑" else "SETTINGS ↑", style = wMono(10, tint.ink, FontWeight.Bold, 1.4f),
+                            modifier = Modifier.clip(RoundedCornerShape(50))
+                                .clickable { if (variantsDown) vc?.close() else ctl?.open() }
+                                .padding(horizontal = 6.dp, vertical = 8.dp),
                         )
                     }
 
@@ -606,7 +611,7 @@ fun PreviewStage(
                         val roomBottom = minOf(if (kind != null) yR else titleTop, titleTop) - 56f
                         val specY = roomTop + (roomBottom - roomTop - 74f).coerceAtLeast(0f) * 0.45f
                         Row(
-                            Modifier.offset(y = specY.dp).fillMaxWidth().padding(horizontal = 20.dp),
+                            Modifier.pageSlide(2).offset(y = specY.dp).fillMaxWidth().padding(horizontal = 20.dp),
                             horizontalArrangement = if (spec.size > 1) Arrangement.SpaceBetween else Arrangement.Start,
                         ) {
                             spec.forEach { item ->
@@ -624,14 +629,14 @@ fun PreviewStage(
                     // the switcher: beside a narrow widget, above a wide one
                     if (kind != null && kinds.size > 1 && lineK == null) {
                         FlowRow(
-                            Modifier.offset(x = 20.dp, y = (if (narrow) yR else yR - 34f).dp).width((if (narrow) xR - 36f else w - 40f).coerceAtLeast(60f).dp),
+                            Modifier.pageSlide(3).offset(x = 20.dp, y = (if (narrow) yR else yR - 34f).dp).width((if (narrow) xR - 36f else w - 40f).coerceAtLeast(60f).dp),
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalArrangement = Arrangement.spacedBy(5.dp),
                         ) { kinds.forEachIndexed { i, k -> StageChip(k.short, i == sel, tint) { sel = i } } }
                     }
 
                     // the title
-                    if (plan.lines.isNotEmpty()) PosterTitle(plan, size, m, tint.ink, tint.accent, onBack, Modifier.align(Alignment.BottomStart))
+                    if (plan.lines.isNotEmpty()) PosterTitle(plan, size, m, tint.ink, tint.accent, onBack, Modifier.align(Alignment.BottomStart).pageSlide(0))
                 }
             }
         }
@@ -640,6 +645,7 @@ fun PreviewStage(
         if (kind != null) {
             Box(
                 Modifier
+                    .pageSlide(1)
                     .offset(x = xR.dp, y = yR.dp)
                     .size(wR.dp, hR.dp)
                     .graphicsLayer {
