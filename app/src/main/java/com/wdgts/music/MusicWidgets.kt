@@ -412,7 +412,7 @@ private class DepthScene(val ctx: Context, val w: Int, val h: Int) {
     val p = Palette.of(ctx)
     val tf = Fonts.flex(ctx)
     val u = minOf(w, h) / 100f
-    val art: Bitmap? = MusicState.art
+    val art: Bitmap? = com.wdgts.core.Render.picture(MusicState.art)
     val playing = MusicState.playing
     val full = RectF(0f, 0f, w.toFloat(), h.toFloat())
 
@@ -719,7 +719,7 @@ class MusicFrameWidget : MusicBase() {
 
         // cover in a shape that changes from song to song; with the controls shown the cover steps aside so the
         // buttons can be as big as Google's player concept draws them
-        val art = MusicState.art
+        val art = com.wdgts.core.Render.picture(MusicState.art)
         val poly = M3Shapes.pick(MusicState.key)
         if (!on) {
             // a long title takes room from the cover: try smaller covers and keep one only if the type gains clearly
@@ -814,7 +814,7 @@ class MusicRoundWidget : MusicBase() {
         val bx = fx(0.5f)
         val by = fy(0.5f)
         val poly = if (MusicState.hasSession) M3Shapes.pickRound(MusicState.key) else M3Shapes.Cookie12
-        val art = MusicState.art
+        val art = com.wdgts.core.Render.picture(MusicState.art)
         val framed = MusicState.hasSession && MusicState.playing && art != null
 
         if (framed && art != null) {
