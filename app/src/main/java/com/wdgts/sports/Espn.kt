@@ -170,5 +170,5 @@ object Crest {
     }
 
     fun load(c: Context, url: String): Bitmap? =
-        if (url.isBlank()) null else file(c, url).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
+        if (url.isBlank() || com.wdgts.core.Render.picture(url) == null) null else file(c, url).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }
 }
