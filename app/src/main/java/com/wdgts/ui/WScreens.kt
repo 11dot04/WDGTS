@@ -320,7 +320,8 @@ private fun CarouselRow(set: VariantSet, vc: VariantsControl) {
     val gapDp = 8f
     val padDp = 20f
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val inner = maxWidth.value - 2 * padDp
+        val rowW = maxWidth.value          // read here: the nested Box below hides this scope's maxWidth
+        val inner = rowW - 2 * padDp
         val maxW = set.kinds.maxOf { it.wDp }.toFloat()
         val maxH = set.kinds.maxOf { it.hDp }.toFloat()
         // the focused item is at most about 60% of the row, so a neighbour on each side always fits inside the padding
@@ -383,7 +384,7 @@ private fun CarouselRow(set: VariantSet, vc: VariantsControl) {
                     state = pager,
                     modifier = Modifier.fillMaxSize(),
                     pageSize = androidx.compose.foundation.pager.PageSize.Fixed(s1.dp),
-                    contentPadding = PaddingValues(horizontal = ((maxWidth.value - 2 * padDp - s1) / 2f).coerceAtLeast(0f).dp),
+                    contentPadding = PaddingValues(horizontal = ((rowW - 2 * padDp - s1) / 2f).coerceAtLeast(0f).dp),
                     flingBehavior = androidx.compose.foundation.pager.PagerDefaults.flingBehavior(
                         state = pager,
                         snapAnimationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 420f),
