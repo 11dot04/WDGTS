@@ -29,12 +29,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
-import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
@@ -285,11 +286,11 @@ private fun WidgetPager(current: Screen, onPage: (Screen) -> Unit, home: () -> U
 }
 
 /**
- * The black panel behind the poster: the page's variants as always-on-display wireframes in a multi-browse carousel (one
- * large, the next ones peeking in smaller). Each shows only its design name and size: the screen already says which widget.
- * Tap one to use it.
+ * The black panel behind the poster: the page's variants as always-on-display wireframes in a carousel of our own. The one in
+ * focus is full size; its neighbours are narrower, and every item keeps the same corner radius until it is narrower than two
+ * radii, when it is a full pill. The row sits inside a 20dp padding on both sides, so nothing runs off the screen edge.
+ * Swipe to bring one into focus, tap the one in focus to use it.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun VariantsPanel(vc: VariantsControl, modifier: Modifier) {
     val set = vc.set
@@ -299,39 +300,116 @@ private fun VariantsPanel(vc: VariantsControl, modifier: Modifier) {
             "VARIANTS · ${set?.kinds?.size ?: 0}", style = wMono(11, Color(0xFFF2F2EE), PagerFontWeight.Bold, 1.4f),
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
         )
-        if (set != null) {
-            val state = rememberCarouselState { set.kinds.size }
-            val w = set.kinds.maxOf { it.wDp }
-            val h = set.kinds.maxOf { it.hDp }
-            HorizontalMultiBrowseCarousel(
-                state = state,
-                preferredItemWidth = (w + 16).dp,
-                modifier = Modifier.fillMaxWidth().height((h + 52).dp),
-                itemSpacing = 6.dp,
-                contentPadding = PaddingValues(horizontal = 20.dp),
-            ) { i ->
-                val kind = set.kinds[i]
-                androidx.compose.foundation.layout.Column(
-                    Modifier.fillMaxHeight().maskClip(RoundedCornerShape(28.dp)).clickable { set.pick(i); vc.close() },
-                ) {
-                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        WidgetImage(kind, Modifier.size(kind.wDp.dp, kind.hDp.dp), radius = 26.dp, aod = true)
+        if (set != null) CarouselRow(set, vc)
+    }
+}
+
+/** A rounded rectangle whose corner radius is [radius] until the width is under two radii, then a pill: it follows the size it is clipped to. */
+private class PillShape(private val radius: Float) : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: androidx.compose.ui.unit.LayoutDirection, density: androidx.compose.ui.unit.Density): androidx.compose.ui.graphics.Outline {
+        val r = minOf(radius, size.width / 2f, size.height / 2f)
+        return androidx.compose.ui.graphics.Outline.Rounded(
+            androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, size.height, androidx.compose.ui.geometry.CornerRadius(r, r)),
+        )
+    }
+}
+
+@Composable
+private fun CarouselRow(set: VariantSet, vc: VariantsControl) {
+    val density = LocalDensity.current
+    val gapDp = 8f
+    val padDp = 20f
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val inner = maxWidth.value - 2 * padDp
+        val maxW = set.kinds.maxOf { it.wDp }.toFloat()
+        val maxH = set.kinds.maxOf { it.hDp }.toFloat()
+        // the focused item is at most about 60% of the row, so a neighbour on each side always fits inside the padding
+        val k = minOf(1f, inner * 0.6f / maxW)
+        val fullW = maxW * k
+        val fullH = maxH * k
+        val narrow = ((inner - fullW - 2 * gapDp) / 2f).coerceIn(30f, 64f)
+        val s1 = (fullW + narrow) / 2f + gapDp                      // from the centre of the one in focus to the centre of the next
+        val radius = 26f * k
+        val pager = androidx.compose.foundation.pager.rememberPagerState(initialPage = set.selected.coerceIn(0, set.kinds.lastIndex)) { set.kinds.size }
+        val scope = rememberCoroutineScope()
+        val focus by remember { androidx.compose.runtime.derivedStateOf { pager.currentPage } }
+        androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth()) {
+            Box(Modifier.fillMaxWidth().height(fullH.dp).padding(horizontal = padDp.dp)) {
+                // the items, laid out from the pager's position: neighbours hug the one in focus with a constant gap
+                androidx.compose.ui.layout.Layout(
+                    content = {
+                        set.kinds.forEachIndexed { i, kind ->
+                            var hasCard by remember(kind.id) { androidx.compose.runtime.mutableStateOf(false) }
+                            val shape = remember { PillShape(with(density) { radius.dp.toPx() }) }
+                            Box(
+                                Modifier
+                                    .clip(shape)
+                                    .then(if (hasCard) Modifier.border(1.4.dp, Color.White, shape) else Modifier),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                // laid out at its full size and centred: a narrower item shows the middle of it, cut by its outline
+                                WidgetImage(
+                                    kind, Modifier.requiredSize(fullW.dp, fullH.dp), radius = 0.dp, aod = true,
+                                    onCard = { hasCard = it },
+                                )
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                ) { measurables, constraints ->
+                    val pos = pager.currentPage + pager.currentPageOffsetFraction
+                    val centre = constraints.maxWidth / 2f
+                    val place = measurables.mapIndexed { i, m ->
+                        val d = i - pos
+                        val ad = kotlin.math.abs(d)
+                        val width = when {
+                            ad <= 1f -> fullW + (narrow - fullW) * ad
+                            else -> narrow * (2f - ad).coerceIn(0f, 1f)       // beyond the first neighbour it narrows away, not off the screen
+                        }
+                        val offset = when {
+                            ad <= 1f -> ad * s1
+                            else -> s1 + (ad - 1f) * (narrow + gapDp)
+                        } * (if (d < 0) -1f else 1f)
+                        val wPx = (width * density.density).toInt().coerceAtLeast(0)
+                        val p = m.measure(androidx.compose.ui.unit.Constraints.fixed(wPx, (fullH * density.density).toInt()))
+                        Triple(p, centre + offset * density.density - wPx / 2f, wPx)
                     }
-                    Row(
-                        Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 10.dp, bottom = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        // the design's own name (the screen already says which widget), then its size
-                        Text(
-                            kind.short, style = wMono(10, Color(0xFFF2F2EE), PagerFontWeight.Bold, 1.2f), maxLines = 1,
-                        )
-                        Text(
-                            if (i == set.selected) "● ${kind.size}" else kind.size,
-                            style = wMono(10, if (i == set.selected) Color(0xFFF2F2EE) else Color(0xFF8E9396), PagerFontWeight.Bold, 1.2f),
-                            maxLines = 1,
-                        )
+                    layout(constraints.maxWidth, constraints.maxHeight) {
+                        place.forEach { (p, x, wPx) -> if (wPx > 0) p.place(x.toInt(), 0) }
                     }
                 }
+                // the gestures and the taps: the pager's pages are invisible, one drag of a page is one step along the row
+                androidx.compose.foundation.pager.HorizontalPager(
+                    state = pager,
+                    modifier = Modifier.fillMaxSize(),
+                    pageSize = androidx.compose.foundation.pager.PageSize.Fixed(s1.dp),
+                    contentPadding = PaddingValues(horizontal = ((maxWidth.value - 2 * padDp - s1) / 2f).coerceAtLeast(0f).dp),
+                    flingBehavior = androidx.compose.foundation.pager.PagerDefaults.flingBehavior(
+                        state = pager,
+                        snapAnimationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 420f),
+                    ),
+                    beyondViewportPageCount = 1,
+                ) { page ->
+                    Box(
+                        Modifier.fillMaxSize().clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
+                        ) {
+                            if (page == pager.currentPage) { set.pick(page); vc.close() } else scope.launch { pager.animateScrollToPage(page) }
+                        },
+                    )
+                }
+            }
+            // the name and size of the one in focus
+            val kind = set.kinds[focus.coerceIn(0, set.kinds.lastIndex)]
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = (padDp + 4).dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(kind.short, style = wMono(10, Color(0xFFF2F2EE), PagerFontWeight.Bold, 1.2f), maxLines = 1)
+                Text(
+                    if (focus == set.selected) "● ${kind.size}" else kind.size,
+                    style = wMono(10, if (focus == set.selected) Color(0xFFF2F2EE) else Color(0xFF8E9396), PagerFontWeight.Bold, 1.2f), maxLines = 1,
+                )
             }
         }
     }

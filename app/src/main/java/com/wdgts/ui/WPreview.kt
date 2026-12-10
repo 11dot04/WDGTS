@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.wdgts.core.AodFilter
 import com.wdgts.core.Render
 import com.wdgts.f1.F1Widget
 import com.wdgts.hud.HudWidget
@@ -188,8 +189,10 @@ fun WidgetImage(
     ink: Int? = null,
     /** Draw it at this size in dp instead of the kind's own, and show it at exactly that size (no scaling). */
     drawDp: Pair<Float, Float>? = null,
-    /** Draw it as an always-on display would: outlines, black and white, no backdrop (for the variants panel). */
+    /** Draw it as an always-on display would: no pictures, white outlines on nothing (for the variants panel). */
     aod: Boolean = false,
+    /** In [aod] mode: told whether the widget has a card behind it, so the caller can outline the card to follow its own shape. */
+    onCard: ((Boolean) -> Unit)? = null,
 ) {
     val c = LocalContext.current
     val density = LocalDensity.current.density
@@ -211,11 +214,15 @@ fun WidgetImage(
         val b = withContext(Dispatchers.Default) {
             runCatching {
                 val di = kind.drawInk
-                val draw = { (if (effInk != null && di != null) di(app, w, h, effInk) else kind.draw(app, w, h)).asImageBitmap() }
-                if (aod) Render.withAod(draw) else draw()
+                val draw = { if (effInk != null && di != null) di(app, w, h, effInk) else kind.draw(app, w, h) }
+                if (aod) {
+                    // the widget's own no-picture design, then the outline pass over the finished picture
+                    val r = AodFilter.apply(Render.withoutPictures(draw), density)
+                    r.hasCard to r.bitmap.asImageBitmap()
+                } else false to draw().asImageBitmap()
             }.getOrNull()
         }
-        if (b != null) bmp = b
+        if (b != null) { bmp = b.second; onCard?.invoke(b.first) }
     }
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val r = dw / dh
@@ -224,10 +231,7 @@ fun WidgetImage(
         val shape = RoundedCornerShape(radius)
         Box(if (plain || aod) Modifier.size(fitW, fitH).clip(shape) else Modifier.size(fitW, fitH).clip(shape).background(back)) {
             val shown = bmp
-            if (shown != null) Image(
-                shown, kind.label, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds,
-                colorFilter = if (aod) androidx.compose.ui.graphics.ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) }) else null,
-            )
+            if (shown != null) Image(shown, kind.label, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
         }
     }
 }
