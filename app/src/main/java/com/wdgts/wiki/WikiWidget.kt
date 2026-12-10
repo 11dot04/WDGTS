@@ -80,7 +80,7 @@ class WikiWidget : ImageWidget(170) {
             return
         }
 
-        val art = if (st.imageUrl != null) WikiRepo.image(ctx) else null
+        val art = if (st.imageUrl != null) com.wdgts.core.Render.picture(WikiRepo.image(ctx)) else null
         val fg = if (art != null) WikiRepo.cutout(ctx, st) else null
         val subj = fg?.let { SubjectFit.subjectOf(it) }
 
