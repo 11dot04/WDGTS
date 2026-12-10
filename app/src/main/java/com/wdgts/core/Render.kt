@@ -25,23 +25,22 @@ object Render {
         return w.roundToInt().coerceAtLeast(1) to h.roundToInt().coerceAtLeast(1)
     }
 
-    private val aodFlag = ThreadLocal<Boolean>()
+    private val noPictures = ThreadLocal<Boolean>()
 
-    /** The canvas to draw a widget on: the normal one, or while [withAod] is on this thread, the always-on-display one. */
-    fun canvasFor(b: Bitmap): Canvas =
-        if (aodFlag.get() == true) AodCanvas(b, android.content.res.Resources.getSystem().displayMetrics.density) else Canvas(b)
+    fun setNoPictures(on: Boolean) = noPictures.set(on)
 
-    fun setAod(on: Boolean) = aodFlag.set(on)
-
-    /** Everything drawn through [bitmap] inside [block] (on this thread) comes out as an always-on display would draw it. */
-    inline fun <T> withAod(block: () -> T): T {
-        setAod(true)
-        try { return block() } finally { setAod(false) }
+    /** Inside [block] (on this thread) the widgets leave out their pictures (cover art, crests, article images) and draw their no-picture state. */
+    inline fun <T> withoutPictures(block: () -> T): T {
+        setNoPictures(true)
+        try { return block() } finally { setNoPictures(false) }
     }
+
+    /** A picture a widget is about to draw: null while pictures are off, so the widget falls back to its no-picture design. */
+    fun <T> picture(p: T?): T? = if (noPictures.get() == true) null else p
 
     inline fun bitmap(w: Int, h: Int, block: Canvas.() -> Unit): Bitmap {
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        canvasFor(b).block()
+        Canvas(b).block()
         return b
     }
 }
