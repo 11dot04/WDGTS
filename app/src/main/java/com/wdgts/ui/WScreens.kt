@@ -865,7 +865,7 @@ fun LocationEditor() {
                 Modifier.menuAnchor(androidx.compose.material3.ExposedDropdownMenuAnchorType.PrimaryEditable).fillMaxWidth(),
                 KeyboardType.Text,
             )
-            androidx.compose.material3.ExposedDropdownMenu(
+            ExposedDropdownMenu(
                 expanded = open && matches.isNotEmpty(),
                 onDismissRequest = { open = false; typing = false },
                 shape = RoundedCornerShape(20.dp),
