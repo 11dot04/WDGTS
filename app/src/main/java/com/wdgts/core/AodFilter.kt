@@ -4,15 +4,17 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
  * Turns a finished widget picture into how an always-on display would draw it: white on nothing. It works on the picture, not
  * on how the widget painted it, so it makes no difference how any widget is built.
  *
- *  - Big shapes and big lettering (a giant glyph, a headline) become an outline.
- *  - Thin strokes (small text, rules, icons) are left exactly as they are: only strokes thicker than twice the outline are hollowed.
- *  - Small knocked-out text inside a big shape (a label in a pill, or on a giant glyph) comes out as solid white text.
+ *  - Only big shapes (a giant glyph, a pill, a blob: parts thicker than about 6dp) become an outline. Lettering that is not
+ *    that thick, headlines included, stays solid, as do small text, rules and icons.
+ *  - Small text knocked out of a big shape (the label in a pill) or sitting in it (a label on a giant glyph) comes out as solid
+ *    white text, and the shape is just its outline. The counters of letters (the inside of an a or an e) are never filled.
  *  - The card behind the widget is not drawn here: [Result.hasCard] says there was one, and the carousel draws its outline,
  *    so the outline can follow the item as it narrows.
  */
@@ -41,41 +43,51 @@ object AodFilter {
         val cg = ((best shr 4) and 0xF) * 17
         val cb = (best and 0xF) * 17
 
-        // the card: the commonest flat colour, if it makes up a good part of what is drawn
+        // a widget with a card fills most of its canvas; one without (Round, the HUD) is shapes on nothing
+        val hasCard = total > 0.6f * n
         val cardLike = BooleanArray(n) {
             opaque[it] && abs(Color.red(px[it]) - cr) + abs(Color.green(px[it]) - cg) + abs(Color.blue(px[it]) - cb) < 48
         }
-        // a widget with a card fills most of its canvas; one without (Round, the HUD) is shapes on nothing
-        val hasCard = total > 0.6f * n
         val ink = BooleanArray(n) { opaque[it] && !(hasCard && cardLike[it]) }
 
-        val r0 = max(2, (1.4f * density).roundToInt())
-        val core = erode(ink, w, h, r0, outside = true)        // only a thick stroke has a core
-        val out = BooleanArray(n) { ink[it] && !core[it] }      // a band along the edge of big things; thin strokes stay whole
+        val big = max(3, (3f * density).roundToInt())          // a part thicker than twice this is a "big shape"
+        val line = max(2, (1.4f * density).roundToInt())        // the outline
+        val textStroke = max(2, (1.4f * density).roundToInt())  // a hole thinner than twice this is a letter, not a counter
 
-        // small cut-outs inside big things come out solid: not the counters of small letters, which have no big thing round them
+        // the cut-outs: pixels enclosed by ink. A thin one is small lettering; a fat one is a counter of something big.
         val reach = reachableFromBorder(ink, w, h)
         val holes = BooleanArray(n) { !ink[it] && !reach[it] }
-        val holeCore = erode(holes, w, h, r0, outside = false)
-        val nearCore = dilate(core, w, h, max(4, (3.5f * density).roundToInt()))
-        val maxArea = (476f * density * density).toInt()
+        val holeDist = chamfer(holes, w, h, outsideIsInside = false)
+        val thinHole = BooleanArray(n)
         val seen = BooleanArray(n)
         val queue = IntArray(n)
         for (start in 0 until n) if (holes[start] && !seen[start]) {
             var head = 0; var tail = 0
             queue[tail++] = start; seen[start] = true
-            var thick = false; var near = 0
+            var fattest = 0
             while (head < tail) {
                 val p = queue[head++]
-                if (holeCore[p]) thick = true
-                if (nearCore[p]) near++
+                if (holeDist[p] > fattest) fattest = holeDist[p]
                 val x = p % w; val y = p / w
                 if (x > 0 && holes[p - 1] && !seen[p - 1]) { seen[p - 1] = true; queue[tail++] = p - 1 }
                 if (x < w - 1 && holes[p + 1] && !seen[p + 1]) { seen[p + 1] = true; queue[tail++] = p + 1 }
                 if (y > 0 && holes[p - w] && !seen[p - w]) { seen[p - w] = true; queue[tail++] = p - w }
                 if (y < h - 1 && holes[p + w] && !seen[p + w]) { seen[p + w] = true; queue[tail++] = p + w }
             }
-            if (!thick && tail < maxArea && near > 0.6f * tail) for (i in 0 until tail) out[queue[i]] = true
+            if (fattest <= 3 * textStroke) for (i in 0 until tail) thinHole[queue[i]] = true
+        }
+
+        // the big shapes: the shape with its lettering filled in, opened by the big radius, so only thick parts are left
+        val shape = BooleanArray(n) { ink[it] || thinHole[it] }
+        val core = erode(shape, w, h, big)
+        val thick = dilate(core, w, h, big)
+        val shapeEdge = erode(thick, w, h, line, outsideIsInside = true)
+
+        val out = BooleanArray(n)
+        for (i in 0 until n) {
+            out[i] = (ink[i] && !thick[i]) ||        // thin strokes stay as they are
+                (thick[i] && !shapeEdge[i]) ||        // a big shape is its outline
+                (thinHole[i] && thick[i])             // lettering knocked out of it is solid
         }
 
         // soften the edges a little, so the lines are not stair-stepped
@@ -96,40 +108,44 @@ object AodFilter {
         return Result(bmp, hasCard)
     }
 
-    private fun erode(m: BooleanArray, w: Int, h: Int, r: Int, outside: Boolean): BooleanArray {
-        val tmp = BooleanArray(m.size)
-        val out = BooleanArray(m.size)
+    /**
+     * For each pixel in [m], its distance to the nearest pixel not in [m], in thirds of a pixel (a chamfer 3-4 transform: one
+     * pass each way, close to a true circle). The edge of the picture counts as outside unless [outsideIsInside].
+     */
+    private fun chamfer(m: BooleanArray, w: Int, h: Int, outsideIsInside: Boolean): IntArray {
+        val inf = 1_000_000
+        val d = IntArray(m.size) { if (m[it]) inf else 0 }
+        val edge = if (outsideIsInside) inf else 0
+        fun at(x: Int, y: Int) = if (x < 0 || y < 0 || x >= w || y >= h) edge else d[y * w + x]
         for (y in 0 until h) for (x in 0 until w) {
-            var ok = true
-            var k = -r
-            while (k <= r && ok) { val xx = x + k; if (xx in 0 until w) { if (!m[y * w + xx]) ok = false } else if (!outside) ok = false; k++ }
-            tmp[y * w + x] = ok
+            val i = y * w + x
+            if (d[i] == 0) continue
+            var v = d[i]
+            v = min(v, at(x - 1, y) + 3); v = min(v, at(x - 1, y - 1) + 4)
+            v = min(v, at(x, y - 1) + 3); v = min(v, at(x + 1, y - 1) + 4)
+            d[i] = v
         }
-        for (y in 0 until h) for (x in 0 until w) {
-            var ok = true
-            var k = -r
-            while (k <= r && ok) { val yy = y + k; if (yy in 0 until h) { if (!tmp[yy * w + x]) ok = false } else if (!outside) ok = false; k++ }
-            out[y * w + x] = ok
+        for (y in h - 1 downTo 0) for (x in w - 1 downTo 0) {
+            val i = y * w + x
+            if (d[i] == 0) continue
+            var v = d[i]
+            v = min(v, at(x + 1, y) + 3); v = min(v, at(x + 1, y + 1) + 4)
+            v = min(v, at(x, y + 1) + 3); v = min(v, at(x - 1, y + 1) + 4)
+            d[i] = v
         }
-        return out
+        return d
     }
 
+    /** The pixels of [m] that are more than [r] pixels from the edge of it. */
+    private fun erode(m: BooleanArray, w: Int, h: Int, r: Int, outsideIsInside: Boolean = false): BooleanArray {
+        val d = chamfer(m, w, h, outsideIsInside)
+        return BooleanArray(m.size) { d[it] > 3 * r }
+    }
+
+    /** The pixels within [r] pixels of [m]. */
     private fun dilate(m: BooleanArray, w: Int, h: Int, r: Int): BooleanArray {
-        val tmp = BooleanArray(m.size)
-        val out = BooleanArray(m.size)
-        for (y in 0 until h) for (x in 0 until w) {
-            var any = false
-            var k = -r
-            while (k <= r && !any) { val xx = x + k; if (xx in 0 until w && m[y * w + xx]) any = true; k++ }
-            tmp[y * w + x] = any
-        }
-        for (y in 0 until h) for (x in 0 until w) {
-            var any = false
-            var k = -r
-            while (k <= r && !any) { val yy = y + k; if (yy in 0 until h && tmp[yy * w + x]) any = true; k++ }
-            out[y * w + x] = any
-        }
-        return out
+        val d = chamfer(BooleanArray(m.size) { !m[it] }, w, h, outsideIsInside = true)
+        return BooleanArray(m.size) { d[it] <= 3 * r }
     }
 
     /** The pixels that are not in [m] and can be reached from the border without crossing it. */
