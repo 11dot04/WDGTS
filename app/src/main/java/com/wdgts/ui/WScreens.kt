@@ -69,6 +69,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.ExposedDropdownMenu
 import androidx.core.app.NotificationManagerCompat
 import androidx.health.connect.client.PermissionController
 import androidx.core.content.ContextCompat
