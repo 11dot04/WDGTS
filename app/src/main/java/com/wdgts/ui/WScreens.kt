@@ -823,26 +823,27 @@ private fun BreatheScreen(onBack: () -> Unit) {
 // ==========================================================
 // PANCHANG
 // ==========================================================
-private val CITIES = listOf(
-    Triple("New Delhi", 28.6139, 77.2090),
-    Triple("Mumbai", 19.0760, 72.8777),
-    Triple("Bengaluru", 12.9716, 77.5946),
-    Triple("Kolkata", 22.5726, 88.3639),
-    Triple("Chennai", 13.0827, 80.2707),
-    Triple("Hyderabad", 17.3850, 78.4867),
-)
-
 private fun num(v: Double) = String.format(Locale.US, "%.4f", v)
 
-/** City chips and two coordinate fields. Saved a moment after typing stops, so the widget is not redrawn on every key. */
+/** A city drop-down (any of ~34,000, searchable) and two coordinate fields. Saved a moment after typing stops, so the widget is not redrawn on every key. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LocationEditor() {
     val c = LocalContext.current
+    val p = LocalW.current
     var lat by remember { mutableStateOf(num(Prefs.lat(c))) }
     var lon by remember { mutableStateOf(num(Prefs.lon(c))) }
     val latV = lat.trim().toDoubleOrNull()
     val lonV = lon.trim().toDoubleOrNull()
-    val picked = CITIES.indexOfFirst { latV != null && lonV != null && abs(it.second - latV) < 0.02 && abs(it.third - lonV) < 0.02 }
+
+    val cities by androidx.compose.runtime.produceState(emptyList<com.wdgts.core.Cities.City>()) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.wdgts.core.Cities.all(c) }
+    }
+    val current = remember(cities, latV, lonV) { if (latV != null && lonV != null) com.wdgts.core.Cities.near(cities, latV, lonV) else null }
+    var query by remember { mutableStateOf("") }
+    var typing by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf(false) }
+    val matches = remember(cities, query) { com.wdgts.core.Cities.search(cities, query.substringBefore(',')) }
 
     var first by remember { mutableStateOf(true) }
     LaunchedEffect(lat, lon) {
@@ -856,14 +857,35 @@ fun LocationEditor() {
         }
     }
 
-    WPlate("Location", "Sunrise, and the tithi at sunrise, are worked out for this point.") {
-        WChips(CITIES.map { it.first }, picked) { i -> lat = num(CITIES[i].second); lon = num(CITIES[i].third) }
+    WPlate("Location", "Sunrise, and the tithi at sunrise, are worked out for this point. City data from GeoNames.") {
+        androidx.compose.material3.ExposedDropdownMenuBox(expanded = open && matches.isNotEmpty(), onExpandedChange = { open = it }) {
+            WField(
+                "City", if (typing) query else (current?.label ?: "Custom coordinates"),
+                { query = it; typing = true; open = true },
+                Modifier.menuAnchor(androidx.compose.material3.ExposedDropdownMenuAnchorType.PrimaryEditable).fillMaxWidth(),
+                KeyboardType.Text,
+            )
+            androidx.compose.material3.ExposedDropdownMenu(
+                expanded = open && matches.isNotEmpty(),
+                onDismissRequest = { open = false; typing = false },
+                shape = RoundedCornerShape(20.dp),
+                containerColor = p.paper,
+            ) {
+                matches.forEach { m ->
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(m.label, style = wBody(15, 600, p.ink)) },
+                        onClick = { lat = num(m.lat); lon = num(m.lon); typing = false; open = false },
+                    )
+                }
+            }
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             WField("Latitude", lat, { lat = it }, Modifier.weight(1f), KeyboardType.Text, error = latV == null)
             WField("Longitude", lon, { lon = it }, Modifier.weight(1f), KeyboardType.Text, error = lonV == null)
         }
     }
 }
+
 
 @Composable
 private fun PanchangScreen(onBack: () -> Unit) {
@@ -1044,8 +1066,10 @@ private fun SportsScreen(onBack: () -> Unit) {
                 }),
             ),
         )
-        WLabel("Last ESPN fetch")
-        WPlate { Text(Prefs.espnDebug(c), style = wMono(11, LocalW.current.ink, spacing = 0.4f)) }
+        WBlock(
+            "Debugging",
+            listOf(WItem("Copy ESPN fetch info", "What the last fetch returned, for debugging.", onClick = { copy(c, "ESPN fetch", Prefs.espnDebug(c)) })),
+        )
     }
 }
 

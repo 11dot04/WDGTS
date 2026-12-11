@@ -155,7 +155,7 @@ object Kinds {
         },
     ) { c, w, h -> HudWidget().preview(c, w, h) }
     val Tithi = WidgetKind("tithi", "Panchang", "TITHI", "2×2", TithiWidget::class.java, 156, 156) { c, w, h -> TithiWidget.preview(c, w, h) }
-    val Streaks = WidgetKind("streaks", "Streaks", "STREAKS", "3×3", StreaksWidget::class.java, 240, 240) { c, w, h -> StreaksWidget.preview(c, w, h) }
+    val Streaks = WidgetKind("streaks", "Streaks", "STREAKS", "2×2 +3×3", StreaksWidget::class.java, 156, 156) { c, w, h -> StreaksWidget.preview(c, w, h) }
     val Kanji = WidgetKind("kanji", "Kanji", "KANJI", "2×2", KanjiWidget::class.java, 156, 156) { c, w, h -> KanjiWidget.preview(c, w, h) }
     val Examples = WidgetKind("examples", "Kanji examples", "WORDS", "2×2", ExamplesWidget::class.java, 156, 156) { c, w, h -> ExamplesWidget.preview(c, w, h) }
     val CountdownSwiss = WidgetKind("cd_swiss", "Countdown · Swiss", "SWISS", "2×2", CountdownBrutalWidget::class.java, 156, 156) { c, w, h -> CountdownBrutalWidget().preview(c, w, h) }
@@ -167,7 +167,7 @@ object Kinds {
     val MusicFrame = WidgetKind("music_frame", "Music · Frame", "FRAME", "2×2", MusicFrameWidget::class.java, 156, 156) { c, w, h -> MusicFrameWidget().preview(c, w, h) }
     val MusicRound = WidgetKind("music_round", "Music · Round", "ROUND", "2×2", MusicRoundWidget::class.java, 156, 156) { c, w, h -> MusicRoundWidget().preview(c, w, h) }
     val Team = WidgetKind("team", "Team match", "TEAM", "2×2", TeamWidget::class.java, 156, 156) { c, w, h -> TeamWidget().preview(c, w, h) }
-    val F1 = WidgetKind("f1", "Formula 1", "F1", "4×2", F1Widget::class.java, 320, 150) { c, w, h -> F1Widget().preview(c, w, h) }
+    val F1 = WidgetKind("f1", "Formula 1", "F1", "2×2 +4×2", F1Widget::class.java, 156, 156) { c, w, h -> F1Widget().preview(c, w, h) }
     val Wiki = WidgetKind("wiki", "Wikipedia", "ARTICLE", "2×2", WikiWidget::class.java, 156, 156) { c, w, h -> WikiWidget().preview(c, w, h) }
     val WikiBody = WidgetKind("wiki_body", "Wikipedia text", "TEXT", "2×2", WikiBodyWidget::class.java, 156, 156) { c, w, h -> WikiBodyWidget().preview(c, w, h) }
 
