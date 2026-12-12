@@ -1,5 +1,6 @@
 package com.wdgts.hud
 
+import com.wdgts.core.Awake
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
@@ -50,7 +51,7 @@ class HudWidget : ImageWidget() {
         val app = c.applicationContext
         if (HudPrefs.usesSmartspacer(app)) HudSmartspacerSource.start(app) { HudWidget().refreshAll(app) }
         async { Weather.refreshIfStale(c); Aqi.refreshIfStale(c); HudFootball.sync(c); refreshAll(c) }
-        Sched.arm(c, HudWidget::class.java, ACTION_TICK, System.currentTimeMillis() + 5 * 60_000L, 70)   // fallback if the listener isn't running
+        armFallback(c)                                                                                     // fallback if the listener isn't running
         HudNative.armEdges(c)                                                                              // and the exact moments things start or stop mattering
     }
 
@@ -58,10 +59,12 @@ class HudWidget : ImageWidget() {
         when (i.action) {
             ACTION_TICK -> {
                 HudTools.tick(c)
-                refreshAll(c)
-                Sched.arm(c, HudWidget::class.java, ACTION_TICK, System.currentTimeMillis() + 5 * 60_000L, 70)
+                if (Awake.interactive(c)) {
+                    refreshAll(c)
+                    armFallback(c)
+                    async { if (HudFootball.sync(c)) refreshAll(c) }
+                } else Awake.stale = true                  // nobody is looking: the next screen-on redraws and re-arms
                 HudNative.armEdges(c)
-                async { if (HudFootball.sync(c)) refreshAll(c) }
             }
             else -> super.onReceive(c, i)
         }
@@ -219,6 +222,9 @@ class HudWidget : ImageWidget() {
 
     companion object {
         const val ACTION_TICK = "com.wdgts.HUD_TICK"
+
+        /** The five-minute fallback tick. It never wakes the phone, and it is not re-armed while the screen is off. */
+        fun armFallback(c: Context) = Sched.armQuiet(c, HudWidget::class.java, ACTION_TICK, System.currentTimeMillis() + 5 * 60_000L, 70)
         private const val SPANS = 5
 
         /** The HUD as the app's previews draw it, in [ink] (null: as the wallpaper decides, like the real widget). */

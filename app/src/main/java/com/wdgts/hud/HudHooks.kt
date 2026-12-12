@@ -11,6 +11,7 @@ import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import com.wdgts.core.Awake
 import com.wdgts.core.Prefs
 import com.wdgts.hud.engine.smartspacer.HudSmartspacerSource
 import java.time.LocalDate
@@ -28,6 +29,8 @@ class HudHooks(private val c: Context) {
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, i: Intent) {
             val now = System.currentTimeMillis()
+            // the minute tick is for a screen somebody is looking at; with it off there is nothing to draw
+            if (i.action == Intent.ACTION_TIME_TICK && !Awake.interactive(c)) return
             when (i.action) {
                 Intent.ACTION_USER_PRESENT -> {
                     val day = LocalDate.now().toEpochDay()
@@ -43,6 +46,8 @@ class HudHooks(private val c: Context) {
                 Intent.ACTION_SCREEN_ON -> {
                     if (now - HudSignals.lastScreenOff > 20_000L || HudSignals.screenOnSince == 0L) HudSignals.screenOnSince = now
                     HudSmartspacerSource.onScreen(true)
+                    Awake.catchUp(c)                       // everything that was skipped while the screen was off, once
+                    HudWidget.armFallback(c)
                 }
                 Intent.ACTION_SCREEN_OFF -> {
                     HudSignals.lastScreenOff = now
