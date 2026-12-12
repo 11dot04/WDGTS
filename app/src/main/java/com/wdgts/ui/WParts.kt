@@ -461,11 +461,11 @@ fun backdropLuma(hue: Float, dark: Boolean, fx: Float, fy: Float, aspect: Float 
  * Fades scrolling content out toward its top and/or bottom edge, so it never ends in a hard line: over [top] at the top, and
  * over [bottom] at the bottom, where it thins out in two steps. It masks the content itself, so it works on any backdrop.
  */
-fun Modifier.fadeEdges(top: Dp = 0.dp, bottom: Dp = 0.dp): Modifier = this
+fun Modifier.fadeEdges(top: Dp = 0.dp, bottom: Dp = 0.dp, topAmount: () -> Float = { 1f }): Modifier = this
     .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
     .drawWithContent {
         drawContent()
-        val t = top.toPx()
+        val t = top.toPx() * topAmount().coerceIn(0f, 1f)     // the top fades in as the content scrolls under it, not before
         val b = bottom.toPx()
         if (t > 0f) {
             drawRect(
@@ -727,7 +727,7 @@ fun WSubFrame(
                     contentAlignment = Alignment.Center,
                 ) { Box(Modifier.size(width = 40.dp, height = 4.dp).clip(CircleShape).background(p.outline)) }
 
-                Box(Modifier.weight(1f).fillMaxWidth().fadeEdges(top = 24.dp)) {
+                Box(Modifier.weight(1f).fillMaxWidth().fadeEdges(top = 24.dp, topAmount = { scroll.value / 36f })) {
                     Column(
                         Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 18.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -853,7 +853,7 @@ fun WSwitch(checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = 
         Box(
             Modifier.size(width = 52.dp, height = 30.dp).clip(CircleShape).border(2.dp, p.ink, CircleShape).padding(3.dp),
         ) {
-            Box(Modifier.offset(x = x).size(22.dp).clip(CircleShape).background(fill).border(2.dp, p.ink, CircleShape))
+            Box(Modifier.align(Alignment.CenterStart).offset(x = x).size(22.dp).clip(CircleShape).background(fill).border(2.dp, p.ink, CircleShape))
         }
         val word = wDisplay(22, p.ink, wdth = 118f, spacing = 0f)
         Box(Modifier.width(34.dp)) {

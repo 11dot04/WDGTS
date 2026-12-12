@@ -132,9 +132,10 @@ private fun OnboardingPage(s: Int, ssTick: Int, onBack: () -> Unit, onNext: () -
             // the step: it runs the full height, down behind the button and the title, and thins out there
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 val zone = titleH + 96f
+                val stepScroll = rememberScrollState()
                 Column(
-                    Modifier.fillMaxSize().fadeEdges(top = 14.dp, bottom = zone.dp)
-                        .verticalScroll(rememberScrollState()).padding(horizontal = 18.dp),
+                    Modifier.fillMaxSize().fadeEdges(top = 14.dp, bottom = zone.dp, topAmount = { stepScroll.value / 28f })
+                        .verticalScroll(stepScroll).padding(horizontal = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     when (s) {
