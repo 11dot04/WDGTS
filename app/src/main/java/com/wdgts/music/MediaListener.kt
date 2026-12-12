@@ -38,7 +38,7 @@ class MediaListener : NotificationListenerService() {
 
     private val tick = object : Runnable {
         override fun run() {
-            if (MusicState.playing) {
+            if (MusicState.playing && com.wdgts.core.Awake.interactive(this@MediaListener)) {   // not for a screen that is off
                 MusicWidgets.refreshAll(this@MediaListener)
                 // the HUD's progress rings only need a redraw now and then
                 if (++beat % 6 == 0 && HudPrefs.musicLayout(this@MediaListener).let { it == 0 || it == 4 }) HudWidget().refreshAll(this@MediaListener)
