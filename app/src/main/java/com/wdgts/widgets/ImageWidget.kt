@@ -27,6 +27,8 @@ abstract class ImageWidget(private val defDp: Int = 170) : AppWidgetProvider() {
     override fun onAppWidgetOptionsChanged(c: Context, m: AppWidgetManager, id: Int, o: Bundle) = render(c, m, id)
 
     fun refreshAll(c: Context) {
+        // nobody is looking with the screen off: skip, and let the next screen-on bring everything up to date
+        if (!com.wdgts.core.Awake.interactive(c)) { com.wdgts.core.Awake.stale = true; return }
         val m = AppWidgetManager.getInstance(c)
         m.getAppWidgetIds(ComponentName(c, this::class.java)).forEach { render(c, m, it) }
     }
