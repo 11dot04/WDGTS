@@ -8,7 +8,6 @@
   Home-screen widgets and Quick Settings tiles for Android, drawn in code in a Material 3 Expressive, poster-style language.
 </p>
 
-<!--
 <p align="center">
   <img src="docs/screenshots/screenshot-1.png" width="30%" alt="Home screen with the HUD and widgets">
   <img src="docs/screenshots/screenshot-2.png" width="30%" alt="App home">
@@ -22,7 +21,6 @@
   <img src="docs/screenshots/screenshot-5.png" width="30%" alt="Widget strip">
 </p>
 </details>
--->
 
 ## What it is
 
@@ -35,8 +33,8 @@ sheet and a variants panel.
 
 | Widget | Variants | Default size |
 |---|---|---|
-| **HUD** | the Nothing-clockface text widget ([details](docs/HUD.md)) | 4×2 |
-| **HUD remote** | tool shortcut strip | 4×1 |
+| **HUD** | the Nothing-clockface text widget: date, weather, music, football and more ([details](docs/HUD.md)) | 4×2 |
+| **HUD remote** | a grid of tool tiles (compass, timer, flashlight and more) in the Quick Settings look | 4×1, resizable |
 | **Kanji** | Kanji, Kanji · Giant, Kanji examples | 2×2 |
 | **Streaks** | one tile per tracked streak | 2×2 |
 | **Panchang** | Panchang, Panchang · Editorial | 2×2 |
@@ -77,8 +75,8 @@ Everything works without these; each one only unlocks more.
 2. Open it and allow installs from your browser or file manager if asked.
 3. Open WDGTS and follow the short onboarding, then add widgets from the launcher's widget picker.
 
-Every build is signed with the same key and `versionCode` follows the CI run number, so each new APK installs over the
-previous one without uninstalling.
+Every release APK is signed with the same private key and `versionCode` follows the CI run number, so each new APK
+installs over the previous one without uninstalling.
 
 ## Build
 
@@ -87,6 +85,10 @@ You need JDK 17 and Gradle 9.6.0 (the CI uses the same).
 ```
 gradle :app:assembleDebug
 ```
+
+A local `assembleRelease` works without any key (it is signed with your debug key); pass `KEYSTORE_FILE`,
+`KEYSTORE_PASSWORD` and `KEY_ALIAS` (and `KEY_PASSWORD` if it differs) as environment variables or gradle properties to
+sign with your own.
 
 Fonts are not committed. CI downloads Google Sans Flex (`assets/fonts/display.ttf`) and Roboto Flex
 (`assets/fonts/roboto_flex.ttf`) if they are missing, and the HUD looks for any file in `assets/fonts` whose name
@@ -105,8 +107,12 @@ Release builds read a private keystore from CI secrets, so the key is never in t
 | `KEY_PASSWORD` | the key password |
 
 The workflow decodes the keystore at build time and Gradle reads the values from the environment. Builds without the
-secrets (forks, pull requests) fall back to debug signing. Pushing a tag that starts with `v` builds the APK and attaches
-it to a GitHub release.
+secrets (forks, pull requests) fall back to the Android debug key. Pushing a tag that starts with `v` builds the release
+APK and attaches it to a GitHub release.
+
+To make a key: `keytool -genkeypair -v -keystore wdgts-release.p12 -storetype PKCS12 -alias wdgts -keyalg RSA -keysize 4096 -validity 36500`,
+then `base64 -w0 wdgts-release.p12` for the `KEYSTORE_BASE64` secret. Keep a backup of the file somewhere safe: a lost
+key means users must uninstall to update.
 
 ## Design
 
