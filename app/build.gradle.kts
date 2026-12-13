@@ -16,26 +16,34 @@ android {
         targetSdk = 36
         // CI builds count upwards by themselves, so a newer APK always installs over an older one
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0) + 100
-        versionName = "0.4"
+        versionName = "1.0.0"
     }
-    // One fixed key for every build, so each new APK installs over the previous one instead of needing an uninstall.
-    // The keystore is committed on purpose (see README-HUD.md, "Signing"); override the password with the
-    // WDGTS_STORE_PASSWORD gradle property or environment variable if you ever swap in a private key.
+    // Release builds are signed with a private key that lives in CI secrets, never in the repository. CI decodes the
+    // keystore to a file and passes KEYSTORE_FILE, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD as environment
+    // variables (a local release build can pass them as gradle properties instead). Without them (forks, pull requests,
+    // a fresh clone) the release build falls back to the standard Android debug key, so it still builds and installs.
+    // KEYSTORE_TYPE is optional and defaults to pkcs12.
+    fun secret(name: String): String? =
+        (System.getenv(name) ?: providers.gradleProperty(name).orNull)?.takeIf { it.isNotBlank() }
+    val keystore = secret("KEYSTORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
+    val keystorePassword = secret("KEYSTORE_PASSWORD")
+    val signingAlias = secret("KEY_ALIAS")
+    val signingKeyPassword = secret("KEY_PASSWORD") ?: keystorePassword
     signingConfigs {
-        create("wdgts") {
-            val pw = providers.gradleProperty("WDGTS_STORE_PASSWORD")
-                .orElse(providers.environmentVariable("WDGTS_STORE_PASSWORD"))
-                .orElse("wdgtsdebug").get()
-            storeFile = file("signing/wdgts-debug.p12")
-            storeType = "pkcs12"
-            storePassword = pw
-            keyAlias = "wdgts"
-            keyPassword = pw
+        if (keystore != null && keystorePassword != null && signingAlias != null) {
+            create("release") {
+                storeFile = keystore
+                storeType = secret("KEYSTORE_TYPE") ?: "pkcs12"
+                storePassword = keystorePassword
+                keyAlias = signingAlias
+                keyPassword = signingKeyPassword
+            }
         }
     }
     buildTypes {
-        getByName("debug") { signingConfig = signingConfigs.getByName("wdgts") }
-        getByName("release") { signingConfig = signingConfigs.getByName("wdgts") }
+        getByName("release") {
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+        }
     }
     buildFeatures {
         compose = true
