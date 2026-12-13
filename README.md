@@ -8,15 +8,13 @@
   Home-screen widgets and Quick Settings tiles for Android, drawn in code in a Material 3 Expressive, poster-style language.
 </p>
 
-```
+<!--
 <p align="center">
   <img src="docs/screenshots/screenshot-1.png" width="30%" alt="Home screen with the HUD and widgets">
   <img src="docs/screenshots/screenshot-2.png" width="30%" alt="App home">
   <img src="docs/screenshots/screenshot-3.png" width="30%" alt="Widget poster screen">
 </p>
-```
 
-```
 <details>
 <summary>More screenshots</summary>
 <p>
@@ -24,7 +22,7 @@
   <img src="docs/screenshots/screenshot-5.png" width="30%" alt="Widget strip">
 </p>
 </details>
-```
+-->
 
 ## What it is
 
