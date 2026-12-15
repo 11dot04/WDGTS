@@ -3,6 +3,8 @@ package com.wdgts.hud
 import android.content.Context
 import com.wdgts.hud.engine.Block
 import com.wdgts.hud.engine.ChipSegment
+import com.wdgts.hud.engine.ShapeMark
+import com.wdgts.hud.engine.TapRef
 import com.wdgts.hud.engine.Token
 import com.wdgts.sports.Crest
 import com.wdgts.sports.Match
@@ -32,7 +34,8 @@ object HudMock {
         Group("Remote tools", listOf(Case("t_compass", "Compass"), Case("t_timer", "Timer"), Case("t_sw", "Stopwatch"), Case("t_park", "Car"), Case("t_torch", "Flashlight on"), Case("t_dnd", "DND off"))),
         Group("Quick things", listOf(Case("t_ringer", "Ringer"), Case("t_coin", "Coin"), Case("t_dice", "Dice"), Case("t_speed", "Speed"), Case("t_baro", "Barometer"))),
         Group("Battery", listOf(Case("chg_low", "Low 14%"), Case("chg_plug", "Plugging in"), Case("chg_on", "Charging 62%"))),
-        Group("Notifications", listOf(Case("chips2", "Two apps"), Case("chips3", "Three + more"))),
+        Group("Notifications", listOf(Case("chips2", "Two apps"), Case("chips3", "Three + more"), Case("marks", "Shapes on the date line"))),
+        Group("Bluetooth", listOf(Case("bt", "Buds 78%"), Case("bt_low", "Buds 14%"))),
         Group("Event and alarm", listOf(Case("event", "In 40 min"), Case("event_soon", "In 7 min"), Case("event_now", "Now"), Case("alarm", "Alarm"))),
     )
 
@@ -66,6 +69,13 @@ object HudMock {
         "mock", "eng.1", state, if (state == "pre") now + 25 * 60_000L else now - 70 * 60_000L,
         "Arsenal", "Chelsea", "ARS", "CHE", hs, aw, detail, ARSENAL, CHELSEA, true, "", detail,
     )
+
+    /** Sample notification marks for the date line, while that sample is on. */
+    fun marks(c: Context): List<Token>? {
+        if (current(c) != "marks") return null
+        val t = TapRef(HudSources.LOCAL, HudSources.SETTINGS)
+        return listOf(ShapeMark(0, t), ShapeMark(1, t), ShapeMark(2, t))
+    }
 
     /** The sample's block with the ranking class it would have for real, or null when none is on. */
     fun block(c: Context, now: Long, zone: ZoneId): Pair<Int, Block>? {
@@ -106,6 +116,8 @@ object HudMock {
             "t_dice" -> 0 to HudTools.diceBlock(6)
             "t_speed" -> 0 to HudTools.speedBlock(42f)
             "t_baro" -> 0 to HudTools.baroBlock(1013f, 215f)
+            "bt" -> 1 to HudBluetooth.blockFor("NOTHING EAR", 78)
+            "bt_low" -> 1 to HudBluetooth.blockFor("NOTHING EAR", 14)
             "chg_low" -> HudSources.chargingBlock(14, false, 1f, null, false)?.let { 3 to it }
             "chg_plug" -> HudSources.chargingBlock(62, true, 0.5f, 45, false)?.let { 3 to it }
             "chg_on" -> HudSources.chargingBlock(62, true, 1f, 45, false)?.let { 3 to it }

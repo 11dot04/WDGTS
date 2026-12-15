@@ -24,8 +24,8 @@ enum class HudGlyph(val res: String) {
     MUSIC_NOTE("hud_music_note"), USB_C("hud_usb_c"),
     SHAKA("hud_shaka"), STAR4("hud_star4"), ARROW_NE("hud_arrow_ne"),
 
-    /** Player styles: stacked rings (after the artist), the circled C used as (c), and the two player buttons. */
-    RINGS("hud_rings"), COPYRIGHT("hud_unit_c"), PAUSE("hud_pause_pill"), CASSETTE("hud_cassette_pill"),
+    /** Player styles: the circled C used as (c), and the two single player buttons. */
+    COPYRIGHT("hud_unit_c"), PAUSE("hud_pause_pill"), CASSETTE("hud_cassette_pill"),
 
     /** The add pill (a plus knocked out of a stadium); with FOLLOWUP and ARROW_NE it takes turns as the action pill ([ActionPills]). */
     ADD("hud_add_pill"),
@@ -35,7 +35,10 @@ enum class HudGlyph(val res: String) {
     BALLOON("hud_balloon"), ZZZ("hud_zzz"),
 
     /** The arrow of the follow-up pill on its own, pointing up: the compass needle. */
-    NEEDLE("hud_needle");
+    NEEDLE("hud_needle"),
+
+    /** The filled transport icons knocked out of the previous / pause / next segments, and the earbuds of the battery complication. */
+    SKIP_PREV("hud_m_skip_prev"), SKIP_NEXT("hud_m_skip_next"), PAUSE_BARS("hud_m_pause"), EARBUDS("hud_m_earbuds");
 
     val isWeather get() = name in WEATHER
     val isHand get() = name.startsWith("HAND_")
@@ -46,8 +49,8 @@ enum class HudGlyph(val res: String) {
     }
 }
 
-/** The brutalist badge shapes drawn in code (text knocked out of them). */
-enum class BadgeShape { BURST, CLOVER, CIRCLE }
+/** The brutalist badge shapes drawn in code (text knocked out of them); SHAPE is one of the Material 3 Expressive shapes, picked by [Badge.poly]. */
+enum class BadgeShape { BURST, CLOVER, CIRCLE, SHAPE }
 
 sealed interface Token {
     val tap: TapRef? get() = null
@@ -80,7 +83,7 @@ data class IconPill(val icon: Any, override val tap: TapRef? = null) : Token
 data class CountRing(val text: String, override val tap: TapRef? = null) : Token
 
 /** A burst or clover badge with a short text knocked out (time zone, notification counts). */
-data class Badge(val shape: BadgeShape, val text: String, override val tap: TapRef? = null) : Token
+data class Badge(val shape: BadgeShape, val text: String, override val tap: TapRef? = null, val poly: Int = 0) : Token
 
 /** An icon drawn by the host app through [IconPainter] (for icons that have no SVG yet). */
 data class Icon(val key: Any, override val tap: TapRef? = null) : Token
@@ -95,7 +98,7 @@ data class DotRow(val done: Int, val total: Int, override val tap: TapRef? = nul
  * One segment of a connected group, like a Material button group: a filled rounded rectangle with the icon and the count
  * knocked out. [role] says which corners are round: 0 alone, 1 first, 2 middle, 3 last.
  */
-data class ChipSegment(val icon: Any?, val text: String, val role: Int = 0, override val tap: TapRef? = null, val iconRight: Boolean = false) : Token
+data class ChipSegment(val icon: Any?, val text: String, val role: Int = 0, override val tap: TapRef? = null, val iconRight: Boolean = false, val wide: Boolean = false) : Token
 
 /**
  * The USB-C port glyph (a ring with a bar inside it, the gap between them knocked out) as the battery. Unplugged it is
@@ -122,6 +125,15 @@ data class DotGrid(val done: Int, val total: Int, override val tap: TapRef? = nu
 
 /** Tally marks: four bars and a slash per five. Done ones are solid, the rest thin. */
 data class Tally(val done: Int, val total: Int, override val tap: TapRef? = null) : Token
+
+/** One notification mark: a small Material 3 Expressive shape in the ink colour, [shape] picking it from [HudShapes.marks] (stable per app). */
+data class ShapeMark(val shape: Int, override val tap: TapRef? = null) : Token
+
+/** Slanted bars, one per streak: [done] solid, the rest outlined (like the dots). */
+data class Stripes(val done: Int, val total: Int, override val tap: TapRef? = null) : Token
+
+/** A battery as a ring that fills clockwise from the top, with the percentage inside. */
+data class BatteryRing(val level: Int, override val tap: TapRef? = null) : Token
 
 /** Rounded corner bracket + underline with text above it (the "7MIN" countdown). */
 data class Timer(val text: String, override val tap: TapRef? = null) : Token
@@ -204,4 +216,6 @@ data class HudContent(
      */
     val weather: Block? = null,
     val headerCompact: List<Token>? = null,
+    /** Notification marks, appended after the date line (and its extras) when the whole line still fits. */
+    val headerMarks: List<Token> = emptyList(),
 )

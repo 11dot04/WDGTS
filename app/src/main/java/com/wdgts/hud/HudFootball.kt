@@ -3,6 +3,8 @@ package com.wdgts.hud
 import android.content.Context
 import android.text.format.DateFormat
 import com.wdgts.core.Prefs
+import com.wdgts.hud.engine.Badge
+import com.wdgts.hud.engine.BadgeShape
 import com.wdgts.hud.engine.Block
 import com.wdgts.hud.engine.Icon
 import com.wdgts.hud.engine.OutlinePill
@@ -27,7 +29,7 @@ data class CrestKey(val url: String, val mode: Int)
  *   [crest] ARS 2 (67') 1 CHE [crest]       live, with the minute knocked out of a pill between the scores
  *   [crest] ARS (20:00) CHE [crest]         before kickoff
  *   [crest] ARS 2 (FT) 1 CHE [crest]        after the final whistle
- * A goal puts the new number in a pill for two minutes. It shows from [FOOT_BEFORE] minutes before kickoff until
+ * A goal puts the new number in a pill (or a burst, a setting) for two minutes. It shows from [FOOT_BEFORE] minutes before kickoff until
  * [FOOT_AFTER] minutes after full time, and it is urgent while the match is live.
  */
 object HudFootball {
@@ -35,6 +37,7 @@ object HudFootball {
     const val FOOT_BEFORE = "foot_before"
     const val FOOT_AFTER = "foot_after"
     const val FOOT_CREST = "foot_crest"
+    const val FOOT_GOAL_LOOK = "foot_goal_look"      // 0 the new number in a pill, 1 in a burst
 
     const val CREST_OFF = 0
     const val CREST_COLOUR = 1
@@ -103,8 +106,12 @@ object HudFootball {
         val mode = HudNativePrefs.num(c, FOOT_CREST, CREST_MONO)
         val shown = m.state != "pre"
 
-        fun number(score: String, side: Int): Token =
-            if (scorer == side) ScorePill(score, t) else Text(score, t)
+        val burst = HudNativePrefs.num(c, FOOT_GOAL_LOOK, 0) == 1
+        fun number(score: String, side: Int): Token = when {
+            scorer != side -> Text(score, t)
+            burst -> Badge(BadgeShape.BURST, score, t)           // a goal: the new number in a burst
+            else -> ScorePill(score, t)                          // ... or in a pill
+        }
 
         fun line(withCrests: Boolean): List<Token> {
             val out = ArrayList<Token>()

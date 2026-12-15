@@ -78,6 +78,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.wdgts.core.Prefs
 import com.wdgts.f1.F1Widget
 import com.wdgts.hud.Aqi
+import com.wdgts.hud.HudBluetooth
 import com.wdgts.hud.HudComposer
 import com.wdgts.widgets.BREATHE_PATTERNS
 import com.wdgts.widgets.BreatheWidget
@@ -92,6 +93,7 @@ import com.wdgts.hud.HudPrefs
 import com.wdgts.hud.HudSources
 import com.wdgts.hud.HudWidget
 import com.wdgts.hud.engine.HudPlan
+import com.wdgts.hud.engine.HudShapes
 import com.wdgts.hud.engine.smartspacer.HudSmartspacerSource
 import com.wdgts.hud.engine.smartspacer.HudSmartspacerSource.Access
 import com.wdgts.music.MusicPrefs
@@ -430,18 +432,13 @@ private fun HudScreen(onBack: () -> Unit, go: (Screen) -> Unit) {
     val c = LocalContext.current
     fun refresh() { HudWidget().refreshAll(c.applicationContext); Preview.bump() }
     var badge by remember { mutableIntStateOf(HudPrefs.badgeMode(c)) }
+    var badgeShape by remember { mutableIntStateOf(HudPrefs.badgeShape(c)) }
     var bySun by remember { mutableStateOf(HudPrefs.dayNightBySun(c)) }
-    var layout by remember { mutableIntStateOf(HudPrefs.musicLayout(c)) }
-    var control by remember { mutableIntStateOf(HudPrefs.musicControl(c)) }
-    var dropArtist by remember { mutableStateOf(HudPrefs.dropArtistFirst(c)) }
     var fill by remember { mutableStateOf(HudPrefs.fill(c)) }
     var you by remember { mutableStateOf(HudPrefs.materialYou(c)) }
     var ink by remember { mutableIntStateOf(HudPrefs.ink(c)) }
     var source by remember { mutableIntStateOf(HudPrefs.source(c)) }
     var edge by remember { mutableIntStateOf(HudPrefs.edge(c)) }
-    var streakMarks by remember { mutableIntStateOf(HudPrefs.streakMarks(c)) }
-    var lowLine by remember { mutableIntStateOf(HudPrefs.lowChargeLine(c)) }
-    var chargeTime by remember { mutableStateOf(HudPrefs.chargeTime(c)) }
     var bounds by remember { mutableStateOf(HudPrefs.showBounds(c)) }
 
     WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Hud), title = "HUD") }) {
@@ -467,7 +464,6 @@ private fun HudScreen(onBack: () -> Unit, go: (Screen) -> Unit) {
                 WItem("Live ranking", "Every block the HUD is weighing right now, and why each one made it or didn't.", onClick = { go(Screen.HudRank) }),
                 WItem("Try them with sample data", "See any complication on the HUD without waiting for it.", onClick = { go(Screen.HudTest) }),
                 WItem("Remote buttons", "The HUD remote widget: which buttons it shows and how big.", onClick = { go(Screen.HudRemote) }),
-                WItem("Apps that get a notification chip", "Messaging apps, counts and missed calls.", onClick = { go(Screen.ChipApps) }),
             ),
         )
 
@@ -475,23 +471,15 @@ private fun HudScreen(onBack: () -> Unit, go: (Screen) -> Unit) {
         WCard("Edge padding", "The air between the text and the widget's edge. Auto goes tight where the launcher already pads the widget (2 rows or taller).", on = null) {
             WPick(listOf("Tight", "Normal", "Roomy", "Auto"), edge) { edge = it; HudPrefs.setEdge(c, it); refresh() }
         }
-        WCard("Charging", "The USB-C port as a battery: it fills in when you plug in, with the level over it in the accent colour.", on = null) {
-            WSetting("At low charge it shows", "The port glyph appears at 20% or less.") {
-                WChips(listOf("PLUG IN", "The level", "Both"), lowLine) { lowLine = it; HudPrefs.setLowChargeLine(c, it); refresh() }
-            }
-            WSetting("Time to full") {
-                WChips(listOf("Hidden", "FULL IN"), if (chargeTime) 1 else 0) { chargeTime = it == 1; HudPrefs.setChargeTime(c, chargeTime); refresh() }
-            }
-        }
-        WCard("Streaks line", "How the streaks left tonight are marked, on one line.", on = null) {
-            WPick(listOf("Two rows of dots", "Tally marks", "Finger counting"), streakMarks) { streakMarks = it; HudPrefs.setStreakMarks(c, it); refresh() }
-        }
         WCard("Date line", "Between the month and the time. The Nothing clock puts a time-zone burst there.", on = null) {
             WPick(listOf("Nothing", "Sun or moon (day / night)", "Time zone, always", "Time zone, only away from home"), badge) {
                 badge = it; HudPrefs.setBadgeMode(c, it); refresh()
             }
             WSetting("Day and night", "Switch the sun and moon glyph at sunrise and sunset instead of 06:00 and 18:00.") {
                 WChips(listOf("At 06:00 and 18:00", "At sunrise and sunset"), if (bySun) 1 else 0) { bySun = it == 1; HudPrefs.setDayNightBySun(c, bySun); refresh() }
+            }
+            WSetting("Badge shape", "The time-zone badge: the Nothing burst, a clover, or a Material shape.") {
+                WChips(listOf("Burst", "Clover") + HudShapes.badgeNames, badgeShape) { badgeShape = it; HudPrefs.setBadgeShape(c, it); refresh() }
             }
         }
         WBlock(
@@ -503,25 +491,6 @@ private fun HudScreen(onBack: () -> Unit, go: (Screen) -> Unit) {
         )
         WCard("Text colour", "Auto asks the system whether your wallpaper is light and writes in dark text if so, light text if not. Or fix it.", on = null) {
             WChips(listOf("Auto", "Light", "Dark"), ink) { ink = it; HudPrefs.setInk(c, it); refresh() }
-        }
-
-        WLabel("Now playing")
-        WCard("Music line", "One line when it fits, otherwise the artist goes under the title.", on = null) {
-            WSetting("Style") {
-                WPick(
-                    listOf(
-                        "Vary by track", "Title, then artist", "TITLE (BY) ARTIST + rings", "TITLE © [ARTIST]",
-                        "TITLE + progress rings + ARTIST", "TITLE + album-art strip + ARTIST",
-                    ),
-                    layout,
-                ) { layout = it; HudPrefs.setMusicLayout(c, it); refresh() }
-            }
-            WSetting("Button") {
-                WPick(listOf("Arrow (opens the player)", "Pause pill", "Cassette pill (pause)"), control) { control = it; HudPrefs.setMusicControl(c, it); refresh() }
-            }
-            WSetting("Artist when space is short") {
-                WChips(listOf("Keep", "Drop first"), if (dropArtist) 1 else 0) { dropArtist = it == 1; HudPrefs.setDropArtistFirst(c, dropArtist); refresh() }
-            }
         }
 
         WBlock(
@@ -563,6 +532,17 @@ private fun HudComplicationsScreen(onBack: () -> Unit, go: (Screen) -> Unit) {
     var foot by remember { mutableStateOf(flag(HudFootball.FOOT, true)) }
     var crest by remember { mutableIntStateOf(HudNativePrefs.num(c, HudFootball.FOOT_CREST, HudFootball.CREST_MONO)) }
     var stepsSrc by remember { mutableIntStateOf(HudNativePrefs.num(c, HudNativePrefs.STEPS_SRC, 0)) }
+    var layout by remember { mutableIntStateOf(HudPrefs.musicLayout(c)) }
+    var control by remember { mutableIntStateOf(HudPrefs.musicControl(c)) }
+    var dropArtist by remember { mutableStateOf(HudPrefs.dropArtistFirst(c)) }
+    var notif by remember { mutableIntStateOf(HudPrefs.notifStyle(c)) }
+    var streakMarks by remember { mutableIntStateOf(HudPrefs.streakMarks(c)) }
+    var lowLine by remember { mutableIntStateOf(HudPrefs.lowChargeLine(c)) }
+    var chargeTime by remember { mutableStateOf(HudPrefs.chargeTime(c)) }
+    var goalLook by remember { mutableIntStateOf(HudNativePrefs.num(c, HudFootball.FOOT_GOAL_LOOK, 0)) }
+    var buds by remember { mutableStateOf(flag(HudBluetooth.FLAG, true)) }
+    var budsGranted by remember { mutableStateOf(HudBluetooth.granted(c)) }
+    val budsAsk = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { budsGranted = it; refresh() }
     var aqiScale by remember { mutableIntStateOf(HudNativePrefs.num(c, HudNativePrefs.AQI_SCALE, Aqi.US)) }
     var hcGranted by remember { mutableStateOf(false) }
     val hcAsk = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) {
@@ -617,8 +597,56 @@ private fun HudComplicationsScreen(onBack: () -> Unit, go: (Screen) -> Unit) {
             WSetting("Crests", "The first thing to go when the line gets too long.") {
                 WChips(listOf("None", "Colour", "Mono", "In a ring"), crest) { crest = it; HudNativePrefs.setNum(c, HudFootball.FOOT_CREST, it); refresh() }
             }
+            WSetting("A goal", "The new number goes into a pill or a burst for two minutes.") {
+                WChips(listOf("Pill", "Burst"), goalLook) { goalLook = it; HudNativePrefs.setNum(c, HudFootball.FOOT_GOAL_LOOK, it); refresh() }
+            }
             HudNumber("Starts before kickoff", HudFootball.FOOT_BEFORE, 180, listOf(60, 120, 180, 240), min) { refresh() }
             HudNumber("Stays after full time", HudFootball.FOOT_AFTER, 180, listOf(60, 180, 360), min) { refresh() }
+        }
+
+        WLabel("Music and messages")
+        WCard("Now playing", "One line when it fits, otherwise the artist goes under the title.", on = null) {
+            WSetting("Style") {
+                WPick(
+                    listOf(
+                        "Vary by track", "Title, then artist", "TITLE (BY) ARTIST", "TITLE © [ARTIST]",
+                        "TITLE + progress rings + ARTIST", "TITLE + album-art strip + ARTIST",
+                    ),
+                    layout,
+                ) { layout = it; HudPrefs.setMusicLayout(c, it); refresh() }
+            }
+            WSetting("Button") {
+                WPick(listOf("Arrow (opens the player)", "Pause pill", "Cassette pill (pause)", "Previous, pause, next"), control) { control = it; HudPrefs.setMusicControl(c, it); refresh() }
+            }
+            WSetting("Artist when space is short") {
+                WChips(listOf("Keep", "Drop first"), if (dropArtist) 1 else 0) { dropArtist = it == 1; HudPrefs.setDropArtistFirst(c, dropArtist); refresh() }
+            }
+        }
+        WCard("Notifications", "Which apps are waiting: a chip with an icon and a count for each, or one small Material shape for each after the date line. An app keeps its shape; there is no colour and no count, on purpose.", on = null) {
+            WSetting("Shown as") {
+                WChips(listOf("Chips line", "Shapes on the date line"), notif) { notif = it; HudPrefs.setNotifStyle(c, it); refresh() }
+            }
+            WButton("Apps that get one", { go(Screen.ChipApps) }, filled = false)
+        }
+
+        WLabel("On the phone")
+        WCard("Charging", "The USB-C port as a battery: it fills in when you plug in, with the level over it in the accent colour.", on = null) {
+            WSetting("At low charge it shows", "The port glyph appears at 20% or less.") {
+                WChips(listOf("PLUG IN", "The level", "Both"), lowLine) { lowLine = it; HudPrefs.setLowChargeLine(c, it); refresh() }
+            }
+            WSetting("Time to full") {
+                WChips(listOf("Hidden", "FULL IN"), if (chargeTime) 1 else 0) { chargeTime = it == 1; HudPrefs.setChargeTime(c, chargeTime); refresh() }
+            }
+        }
+        WCard("Earbuds battery", "A ring with the charge when your earbuds connect, and again whenever it runs low (20% or less). Earbuds and headphones only, for now.", buds, { buds = it; HudNativePrefs.setFlag(c, HudBluetooth.FLAG, it); refresh() }) {
+            WButton(
+                if (budsGranted) "Nearby devices: allowed" else "Allow Nearby devices",
+                { if (!budsGranted) budsAsk.launch(Manifest.permission.BLUETOOTH_CONNECT) },
+                filled = !budsGranted,
+            )
+        }
+        WCard("Streaks", "From 22:00, how the streaks still open tonight are marked, on one line.", on = null) {
+            WPick(listOf("Two rows of dots", "Tally marks", "Finger counting", "Icons of the apps left", "Slanted stripes"), streakMarks) { streakMarks = it; HudPrefs.setStreakMarks(c, it); refresh() }
         }
 
         WLabel("Body and air")
@@ -1237,6 +1265,8 @@ fun AccessBlocks(ssTick: Int) {
         mutableStateOf(ContextCompat.checkSelfPermission(c, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED)
     }
     val locAsk = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { locOn = it }
+    var nearbyOn by remember(resume) { mutableStateOf(HudBluetooth.granted(c)) }
+    val nearbyAsk = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { nearbyOn = it }
     val policyOn = remember(resume) { c.getSystemService(android.app.NotificationManager::class.java).isNotificationPolicyAccessGranted }
 
     var access by remember { mutableStateOf(Access.UNKNOWN) }
@@ -1267,6 +1297,11 @@ fun AccessBlocks(ssTick: Int) {
                 "Location", "Remembers where you parked (the Park here button of the HUD remote).",
                 onClick = { if (!locOn) locAsk.launch(Manifest.permission.ACCESS_FINE_LOCATION) },
                 value = if (locOn) "Granted" else "Missing", valueMuted = !locOn,
+            ),
+            WItem(
+                "Nearby devices", "The battery of your earbuds on the HUD.",
+                onClick = { if (!nearbyOn) nearbyAsk.launch(Manifest.permission.BLUETOOTH_CONNECT) },
+                value = if (nearbyOn) "Granted" else "Missing", valueMuted = !nearbyOn,
             ),
             WItem(
                 "Do Not Disturb access", "Lets the HUD read Digital Wellbeing's bedtime. Optional: a set time works without it.",

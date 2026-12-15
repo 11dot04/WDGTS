@@ -33,7 +33,7 @@ class GlyphRegistry(context: Context, private val dir: String = "glyphs") {
         val FIT_INK = mapOf(
             HudGlyph.SHAKA to 8.4f,
             HudGlyph.TWILIGHT to 7.8f, HudGlyph.MASK to 7.6f, HudGlyph.THUMB_UP to 7.8f, HudGlyph.STEPS to 8.6f,
-            HudGlyph.ALARM to 8.2f, HudGlyph.BALLOON to 9.0f, HudGlyph.ZZZ to 8.2f,
+            HudGlyph.ALARM to 8.2f, HudGlyph.BALLOON to 9.0f, HudGlyph.ZZZ to 8.2f, HudGlyph.EARBUDS to 8.2f,
         )
 
         val FALLBACK = mapOf(

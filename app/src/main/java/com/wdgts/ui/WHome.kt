@@ -113,18 +113,7 @@ fun WHome(go: (Screen, Offset) -> Unit) {
         ) {
             Spacer(Modifier.height(14.dp))
 
-            // ---- the date line, as the HUD sets it
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                HeaderCell { Text(today.format(DateTimeFormatter.ofPattern("EEE", Locale.ENGLISH)).uppercase(), style = wMono(28, p.ink, FontWeight.Medium, 0f)) }
-                HeaderCell { InlinePill(today.dayOfMonth.toString(), filled = true) }
-                HeaderCell { InlinePill(today.format(DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)).uppercase(), filled = false) }
-                HeaderCell {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(now.format(DateTimeFormatter.ofPattern("HH:mm")), style = wMono(28, p.ink, FontWeight.Medium, 0f))
-                        Box(Modifier.size(width = 10.dp, height = 26.dp).background(p.ink))
-                    }
-                }
-            }
+            // the date line is the HUD's own first line, right below: it is not written twice
             Text("WK ${today.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)} · $zone", style = wMono(11, tint.ink.copy(alpha = 0.7f), FontWeight.Medium, 1.4f))
 
             // ---- the HUD, live

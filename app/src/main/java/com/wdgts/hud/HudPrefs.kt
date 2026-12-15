@@ -15,6 +15,17 @@ object HudPrefs {
     fun badgeMode(c: Context) = sp(c).getInt("badge_mode", BADGE_OFF)
     fun setBadgeMode(c: Context, mode: Int) = sp(c).edit().putInt("badge_mode", mode).apply()
 
+    /** The shape of the time-zone badge: 0 burst, 1 clover, 2 and up the Material shapes of [com.wdgts.hud.engine.HudShapes.badges]. */
+    fun badgeShape(c: Context) = sp(c).getInt("badge_shape", 0)
+    fun setBadgeShape(c: Context, v: Int) = sp(c).edit().putInt("badge_shape", v).apply()
+
+    const val NOTIF_CHIPS = 0
+    const val NOTIF_MARKS = 1
+
+    /** How notifications show: the chips line (an icon and a count per app), or one small Material shape per app after the date line. */
+    fun notifStyle(c: Context) = sp(c).getInt("notif_style", NOTIF_CHIPS)
+    fun setNotifStyle(c: Context, v: Int) = sp(c).edit().putInt("notif_style", v).apply()
+
     /** The zone the phone was in when "zone when away" was first used. */
     fun homeZone(c: Context): String? = sp(c).getString("home_zone", null)
     fun setHomeZone(c: Context, id: String) = sp(c).edit().putString("home_zone", id).apply()
@@ -33,7 +44,7 @@ object HudPrefs {
     fun startGreeting(c: Context, key: Long, now: Long) = sp(c).edit().putLong("greeting_key", key).putLong("greeting_start", now).apply()
 
     /**
-     * Now-playing style: 0 varies per track, 1 title then artist, 2 TITLE (BY) ARTIST + rings, 3 TITLE (c) [ARTIST],
+     * Now-playing style: 0 varies per track, 1 title then artist, 2 TITLE (BY) ARTIST, 3 TITLE (c) [ARTIST],
      * 4 TITLE + progress rings + ARTIST, 5 TITLE + album-art strip + ARTIST. Styles 2-5 take one line when they fit.
      */
     fun musicLayout(c: Context) = sp(c).getInt("music_layout", 0)
@@ -46,8 +57,9 @@ object HudPrefs {
     const val CONTROL_ARROW = 0
     const val CONTROL_PAUSE = 1
     const val CONTROL_CASSETTE = 2
+    const val CONTROL_TRANSPORT = 3
 
-    /** The button at the end of the now-playing line: the arrow (open the player), a pause pill, or the cassette pill. */
+    /** The button at the end of the now-playing line: the arrow (open the player), a pause pill, the cassette pill, or previous / pause / next. */
     fun musicControl(c: Context) = sp(c).getInt("music_control", CONTROL_ARROW)
     fun setMusicControl(c: Context, v: Int) = sp(c).edit().putInt("music_control", v).apply()
 
@@ -108,8 +120,10 @@ object HudPrefs {
     const val MARKS_DOTS = 0
     const val MARKS_TALLY = 1
     const val MARKS_HANDS = 2
+    const val MARKS_ICONS = 3
+    const val MARKS_STRIPES = 4
 
-    /** What the streaks line shows: two staggered rows of dots, tally marks, or finger-counting hands. */
+    /** What the streaks line shows: two staggered rows of dots, tally marks, finger-counting hands, the icons of the apps still open, or slanted stripes. */
     fun streakMarks(c: Context) = sp(c).getInt("streak_marks", MARKS_DOTS)
     fun setStreakMarks(c: Context, v: Int) = sp(c).edit().putInt("streak_marks", v).apply()
 

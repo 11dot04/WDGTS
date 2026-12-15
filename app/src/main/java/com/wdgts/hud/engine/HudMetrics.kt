@@ -54,6 +54,16 @@ object Hud {
     const val CHIP_GAP = 1.4f
     const val DOT = 2.8f
     const val DOT_GAP = 1.8f
+    /** A notification mark on the date line: one Material shape, a little bigger than a streak dot. */
+    const val MARK_D = 6.6f
+    const val MARK_GAP = 1.7f
+    /** The stripes streak style: slanted bars of this width, pitch and lean. */
+    const val STRIPE_W = 1.9f
+    const val STRIPE_PITCH = 3.5f
+    const val STRIPE_SLANT = 2.4f
+    /** The battery ring. */
+    const val RING_D = 12.0f
+    const val RING_STROKE = 1.15f
     const val OUTLINE_PAD = 3.6f
 
     const val LINES = 4

@@ -94,6 +94,7 @@ object HudComposer {
             HudNative.rain(c, now)?.let { ranked += Ranked(1, it) }
             if (target?.kind != "calendar") HudNative.event(c, now)?.let { (cls, b) -> ranked += Ranked(cls, b) }
             HudNative.alarm(c, now)?.let { ranked += Ranked(3, it.copy(optional = true)) }
+            HudBluetooth.block(c, now)?.let { (cls, b) -> ranked += Ranked(cls, if (cls >= 2) b.copy(optional = true) else b) }
             // steps are a resting-state complication: any live one (a call, music, an event, an alarm, charging, a score...) drops them
             val live = ranked.any { it.cls <= 1 || it.block.id in LIVE_IDS }
             if (!live) HudNative.steps(c)?.let { ranked += Ranked(4, it.copy(optional = true)) }
@@ -129,7 +130,7 @@ object HudComposer {
         val badge = headerBadge(c, now, zone, today, zdt.hour)
         val header = takeover ?: HudHeader.tokens(zdt, DateFormat.is24HourFormat(c), badge)
         val headerNoTime = if (takeover == null) HudHeader.tokens(zdt, DateFormat.is24HourFormat(c), badge, showTime = false) else null
-        val content = HudContent(header, blocks, headerExtra = chip, headerTap = headerTap, weather = weatherBlock, headerCompact = headerNoTime)
+        val content = HudContent(header, blocks, headerExtra = chip, headerTap = headerTap, weather = weatherBlock, headerCompact = headerNoTime, headerMarks = HudMock.marks(c) ?: HudSources.marks(c))
         val classes = LinkedHashMap<String, Int>()
         for (r in ranked.sortedBy { it.cls }) classes.putIfAbsent(r.block.id, r.cls)
         last = Snapshot(slots, classes, content, now)
@@ -170,12 +171,22 @@ object HudComposer {
             val night = if (HudPrefs.dayNightBySun(c)) HudSources.isNight(c, now, zone, today) else hour !in 6..17
             if (night) HudSources.moonElongation(c, zone, today)?.let { MoonPhase(it) } ?: GlyphToken(HudGlyph.MOON) else GlyphToken(HudGlyph.SUN)
         }
-        HudPrefs.BADGE_ZONE -> Badge(BadgeShape.BURST, zoneAbbreviation(zone))
+        HudPrefs.BADGE_ZONE -> zoneBadge(c, zone)
         HudPrefs.BADGE_ZONE_AWAY -> {
             val home = HudPrefs.homeZone(c) ?: zone.id.also { HudPrefs.setHomeZone(c, it) }
-            if (home != zone.id) Badge(BadgeShape.BURST, zoneAbbreviation(zone)) else null
+            if (home != zone.id) zoneBadge(c, zone) else null
         }
         else -> null
+    }
+
+    /** The time-zone badge in the chosen shape: the Nothing burst, the clover, or one of the Material shapes. */
+    private fun zoneBadge(c: Context, zone: ZoneId): Badge {
+        val text = zoneAbbreviation(zone)
+        return when (val s = HudPrefs.badgeShape(c)) {
+            0 -> Badge(BadgeShape.BURST, text)
+            1 -> Badge(BadgeShape.CLOVER, text)
+            else -> Badge(BadgeShape.SHAPE, text, poly = s - 2)
+        }
     }
 
     /** IST, EST, ... or the offset (+5:30) when the zone has no short name. */

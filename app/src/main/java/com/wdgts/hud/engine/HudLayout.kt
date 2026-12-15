@@ -20,7 +20,7 @@ class FlowLayout(
         is Chip -> Hud.CHIP_PAD_L + Hud.CHIP_ICON + Hud.CHIP_GAP + m.pill(t.text) + Hud.CHIP_PAD_R
         is DotRow -> t.total * Hud.DOT + (t.total - 1).coerceAtLeast(0) * Hud.DOT_GAP
         is ChipSegment -> maxOf(
-            Hud.PILL_H * 1.2f,
+            Hud.PILL_H * (if (t.wide) 1.75f else 1.2f),
             2.6f + (if (t.icon != null) Hud.CHIP_ICON + (if (t.text.isNotEmpty()) 1.4f else 0f) else 0f) + m.pill(t.text) + 2.6f,
         )
         is ChargePill -> 17.5f
@@ -39,6 +39,9 @@ class FlowLayout(
         is ArtStrip -> Hud.ART_W
         is MoonPhase -> Hud.MOON_D
         is ProgressMark -> Hud.PROGRESS_W
+        is ShapeMark -> Hud.MARK_D
+        is Stripes -> if (t.total <= 0) 0f else (t.total - 1) * Hud.STRIPE_PITCH + Hud.STRIPE_SLANT + Hud.STRIPE_W
+        is BatteryRing -> Hud.RING_D
     }
 
     private fun gap(a: Token, b: Token): Float = when {
@@ -53,7 +56,11 @@ class FlowLayout(
         (a is OutlinePill || a is Chip) && (b is OutlinePill || b is Chip) -> 1.6f
         a is IconPill && (b is OutlinePill || b is CountRing) -> 0.8f
         a is GlyphToken && b is GlyphToken && a.glyph.isWeather && b.glyph.isWeather -> 0.8f
-        a is DotRow || b is DotRow || a is DotGrid || b is DotGrid || a is Tally || b is Tally -> 3f
+        a is ShapeMark && b is ShapeMark -> Hud.MARK_GAP
+        a is Icon && b is Icon -> 1.8f
+        a is GlyphToken && b is BatteryRing -> 1.2f
+        a is BatteryRing && b is Text -> 2f
+        a is DotRow || b is DotRow || a is DotGrid || b is DotGrid || a is Tally || b is Tally || a is Stripes || b is Stripes -> 3f
         a is GlyphToken && b is GlyphToken && a.glyph.isHand && b.glyph.isHand -> 3.5f
         else -> 2.6f
     }
@@ -451,9 +458,9 @@ object HudHits {
      * tokens without a tap take the line's first tap. Neighbours with the same tap are merged, and at most
      * [maxSpans] are returned (the tail is merged into the last).
      */
-    fun spans(line: Line, unit: Float, padPx: Float, widthPx: Float, maxSpans: Int = 5): List<Span> {
+    fun spans(line: Line, unit: Float, padPx: Float, widthPx: Float, maxSpans: Int = 5, fallback: TapRef? = null): List<Span> {
         if (line.isEmpty()) return listOf(Span(0f, widthPx, null))
-        val default = line.firstNotNullOfOrNull { it.token.tap }
+        val default = fallback ?: line.firstNotNullOfOrNull { it.token.tap }
         val segs = ArrayList<Seg>()
         for ((i, p) in line.withIndex()) {
             val tap = p.token.tap ?: default

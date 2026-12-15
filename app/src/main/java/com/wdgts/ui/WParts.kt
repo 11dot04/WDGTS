@@ -198,13 +198,18 @@ fun FitText(text: String, style: TextStyle, modifier: Modifier = Modifier, minSi
 // ==========================================================
 
 /** A rounded rectangle that opens every corner to a full round as t goes 0 to 1 (a pressed button in a connected group). */
-class PressCornerShape(private val tl: Dp, private val tr: Dp, private val br: Dp, private val bl: Dp, private val t: Float) : Shape {
+class PressCornerShape(
+    private val tl: Dp, private val tr: Dp, private val br: Dp, private val bl: Dp, private val t: Float,
+    /** Where the corners end up at t = 1: this radius (the outer corners of a list), or a full round when null. */
+    private val to: Dp? = null,
+) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
         val full = min(size.width, size.height) / 2f
+        val end = if (to != null) with(density) { to.toPx() }.coerceAtMost(full) else full
         fun r(d: Dp): CornerRadius {
             val from = with(density) { d.toPx() }.coerceAtMost(full)
             // a spring can swing t a little past 0 and 1: never a negative radius
-            val v = (from + (full - from) * t).coerceIn(0f, full)
+            val v = (from + (end - from) * t).coerceIn(0f, full)
             return CornerRadius(v, v)
         }
         return Outline.Rounded(RoundRect(0f, 0f, size.width, size.height, r(tl), r(tr), r(br), r(bl)))
@@ -898,7 +903,7 @@ fun WRow(item: WItem, corners: List<Dp>) {
     val interactive = item.checked != null || item.onClick != null
     val source = remember { MutableInteractionSource() }
     val onP by animateFloatAsState(if (item.checked == true) 1f else 0f, WMotion.spatial(), label = "rowOn")
-    val shape = PressCornerShape(corners[0], corners[1], corners[2], corners[3], maxOf(if (interactive) pressMorph(source) else 0f, onP * 0.55f))
+    val shape = PressCornerShape(corners[0], corners[1], corners[2], corners[3], maxOf(if (interactive) pressMorph(source) else 0f, onP * 0.55f), to = 22.dp)
     Row(
         Modifier
             .fillMaxWidth()
@@ -1022,7 +1027,8 @@ fun WPick(options: List<String>, selected: Int, onPick: (Int) -> Unit) {
                 animationSpec = if (WMotion.enabled) spring(dampingRatio = 0.6f, stiffness = 420f) else snap(),
                 label = "pickPill",
             )
-            val shape = PressCornerShape(corners[0], corners[1], corners[2], corners[3], maxOf(press, pill))
+            // pressed or picked: the inner corners round out to the radius of the outer four, not to a full pill
+            val shape = PressCornerShape(corners[0], corners[1], corners[2], corners[3], maxOf(press, pill), to = 22.dp)
             val ring by animateColorAsState(if (on) p.acid else Color.Transparent, label = "pickRing")
             Row(
                 Modifier.fillMaxWidth().clip(shape).background(p.paper).border(1.5.dp, ring, shape)

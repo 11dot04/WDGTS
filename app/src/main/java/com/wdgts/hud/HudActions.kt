@@ -55,6 +55,8 @@ object HudActions {
             action == HudSources.MUSIC_TOGGLE -> MusicState.controller?.transportControls?.let {
                 if (MusicState.playing) it.pause() else it.play()
             }
+            action == HudSources.MUSIC_PREV -> MusicState.controller?.transportControls?.skipToPrevious()
+            action == HudSources.MUSIC_NEXT -> MusicState.controller?.transportControls?.skipToNext()
             action == HudSources.DRIK -> start(ctx, Intent(Intent.ACTION_VIEW, Uri.parse(
                 "https://www.drikpanchang.com/panchang/day-panchang.html?date=" +
                     LocalDate.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.US)))))

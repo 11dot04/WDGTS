@@ -11,6 +11,8 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
+import com.wdgts.core.shapePath
+import com.wdgts.core.shapePath
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -123,9 +125,15 @@ class HudRenderer(
                 header = content.headerCompact
             }
         }
-        val withExtra = header + extra
+        // the notification marks ride along after the date line when the whole line still fits
+        var headerBase = header
+        if (content.headerMarks.isNotEmpty()) {
+            val withMarks = header + Space + content.headerMarks
+            if (flow.layout(withMarks, maxW, 2).size == 1) headerBase = withMarks
+        }
+        val withExtra = headerBase + extra
         val headerLine = if (extra.isNotEmpty()) flow.layout(withExtra, maxW, 2).takeIf { it.size == 1 } else null
-        lines += (headerLine ?: flow.layout(header, maxW, 1)).firstOrNull() ?: emptyList()
+        lines += (headerLine ?: flow.layout(headerBase, maxW, 1)).firstOrNull() ?: emptyList()
         lines += packer.pack(blocks, size.bodyLines, maxW)
         return Laid(size.unit, size, lines)
     }
@@ -251,7 +259,8 @@ class HudRenderer(
                 val layer = c.saveLayer(x - 2f, cy - ph, x + w + 2f, cy + ph, null)
                 fill.color = ink
                 c.drawPath(shape, fill)
-                var tx = x + 2.6f * u
+                // an icon on its own (the playback buttons) sits in the middle of its segment; with a count it starts at the left
+                var tx = if (t.icon != null && t.text.isEmpty()) x + (w - Hud.CHIP_ICON * u) / 2f else x + 2.6f * u
                 knock.textSize = size(Hud.PILL_CAP, u)
                 if (t.icon != null && !t.iconRight) {
                     icons?.paint(t.icon, c, tx, cy, Hud.CHIP_ICON * u, ink, true)
@@ -396,6 +405,29 @@ class HudRenderer(
             is Timer -> timer(c, t, x, cy, w, u, ink)
             is ArtStrip -> artStrip(c, t, x, cy, w, u)
             is ProgressMark -> progress(c, t, x, cy, u, ink)
+            is ShapeMark -> {
+                fill.color = ink
+                c.drawPath(shapePath(HudShapes.mark(t.shape), x + w / 2f, cy, Hud.MARK_D * u), fill)
+            }
+            is Stripes -> {
+                val h = Hud.PILL_H * u * 0.74f
+                val bw = Hud.STRIPE_W * u
+                val pitch = Hud.STRIPE_PITCH * u
+                val slant = Hud.STRIPE_SLANT * u
+                fill.color = ink
+                stroke.color = ink
+                stroke.strokeWidth = Hud.STROKE * u * 0.85f
+                for (n in 0 until t.total) {
+                    val x0 = x + n * pitch
+                    val top = cy - h / 2f
+                    val bot = cy + h / 2f
+                    val bar = Path().apply {
+                        moveTo(x0 + slant, top); lineTo(x0 + slant + bw, top); lineTo(x0 + bw, bot); lineTo(x0, bot); close()
+                    }
+                    if (n < t.done) c.drawPath(bar, fill) else c.drawPath(bar, stroke)
+                }
+            }
+            is BatteryRing -> batteryRing(c, t, x, cy, w, u, ink)
             is MoonPhase -> MoonGlyph.draw(c, x + w / 2f, cy, w / 2f, t.elongation.toDouble(), ink, Hud.STROKE * u)
             is Cursor -> {
                 fill.color = ink
@@ -519,6 +551,25 @@ class HudRenderer(
     }
 
     /** Burst or clover with a short text knocked out; the text shrinks as it gets longer. */
+    /** A ring that fills clockwise from the top; the percentage sits inside it. */
+    private fun batteryRing(c: Canvas, t: BatteryRing, x: Float, cy: Float, w: Float, u: Float, ink: Int) {
+        val sw = Hud.RING_STROKE * u
+        val cx = x + w / 2f
+        val r = (Hud.RING_D * u - sw) / 2f
+        stroke.strokeWidth = sw
+        stroke.color = Color.argb(110, Color.red(ink), Color.green(ink), Color.blue(ink))
+        c.drawCircle(cx, cy, r, stroke)
+        stroke.color = ink
+        stroke.strokeCap = Paint.Cap.ROUND
+        c.drawArc(RectF(cx - r, cy - r, cx + r, cy + r), -90f, 360f * t.level.coerceIn(0, 100) / 100f, false, stroke)
+        stroke.strokeCap = Paint.Cap.BUTT
+        val label = t.level.coerceIn(0, 100).toString()
+        val k = if (label.length <= 2) 0.82f else 0.62f
+        pillText.color = ink
+        pillText.textSize = size(Hud.PILL_CAP, u) * k
+        c.drawText(label, cx - pillText.measureText(label) / 2f, cy + Hud.PILL_CAP * u * k / 2f, pillText)
+    }
+
     private fun badge(c: Canvas, t: Badge, x: Float, cy: Float, w: Float, u: Float, ink: Int) {
         val cx = x + w / 2f
         val r = (if (t.shape == BadgeShape.CIRCLE) Hud.PILL_H else Hud.BADGE_D) * u / 2f
@@ -534,6 +585,11 @@ class HudRenderer(
             }
             BadgeShape.CLOVER -> c.drawPath(clover(cx, cy, r), fill)
             BadgeShape.CIRCLE -> c.drawCircle(cx, cy, w / 2f, fill)
+            BadgeShape.SHAPE -> {
+                val path = shapePath(HudShapes.badge(t.poly), cx, cy, r * 2.15f)
+                if (w > Hud.BADGE_D * u + 1f) path.transform(android.graphics.Matrix().apply { setScale(w / (r * 2.15f), 1f, cx, cy) })
+                c.drawPath(path, fill)
+            }
         }
         val k = if (t.shape == BadgeShape.CIRCLE) Hud.BADGE_CIRCLE_TEXT else when (t.text.length) { 0, 1 -> 1f; 2 -> 0.82f; 3 -> 0.62f; else -> 0.5f }
         knock.textSize = size(Hud.PILL_CAP, u) * k

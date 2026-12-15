@@ -105,6 +105,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.util.lerp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.wdgts.hud.HudInk
 import com.wdgts.hud.engine.Hud
 import com.wdgts.hud.HudPrefs
@@ -205,6 +207,18 @@ fun WidgetImage(
     val dh = drawDp?.second ?: kind.hDp.toFloat()
     var bmp by remember(kind.id) { mutableStateOf<ImageBitmap?>(null) }
     val tick = Preview.tick
+    if (kind.drawInk != null) {
+        // the HUD has a clock on it: redraw as the minute changes, only while the app is on screen
+        var shown by remember { mutableStateOf(true) }
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { shown = true }
+        LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { shown = false }
+        LaunchedEffect(shown) {
+            while (shown) {
+                delay(60_000L - System.currentTimeMillis() % 60_000L + 250L)
+                Preview.bump()
+            }
+        }
+    }
     LaunchedEffect(kind.id, tick, effInk, dw, dh, aod) {
         // The widget itself is redrawn first; wait a moment so the picture agrees with it.
         if (bmp != null) delay(300)

@@ -28,6 +28,7 @@ import com.wdgts.hud.engine.HudHits
 import com.wdgts.hud.engine.HudRenderer
 import com.wdgts.hud.engine.HudSizing
 import com.wdgts.hud.engine.IconPainter
+import com.wdgts.hud.engine.TapRef
 import com.wdgts.hud.engine.smartspacer.HudSmartspacerSource
 import com.wdgts.hud.engine.smartspacer.SmartspacerIcons
 import com.wdgts.hud.engine.smartspacer.SsIconKey
@@ -92,7 +93,9 @@ class HudWidget : ImageWidget() {
             rv.setViewVisibility(lineId, View.VISIBLE)
             rv.setViewLayoutHeight(lineId, pitchPx, TypedValue.COMPLEX_UNIT_PX)
             val line = laid.lines.getOrNull(i) ?: emptyList()
-            val spans = HudHits.spans(line, laid.unit, pad, g.widthPx.toFloat())
+            // line 1: the date, the temperature and the marks all belong to the header's tap unless they carry their own
+            val fallback = if (i == 0) content.headerTap ?: TapRef(HudSources.LOCAL, HudSources.SETTINGS) else null
+            val spans = HudHits.spans(line, laid.unit, pad, g.widthPx.toFloat(), fallback = fallback)
             for (j in 0 until SPANS) {
                 val spanId = viewId(ctx, "zone_l${i + 1}_s${j + 1}")
                 if (j >= spans.size) {

@@ -29,6 +29,9 @@ import com.wdgts.hud.engine.Tally
 import com.wdgts.hud.engine.GlyphToken
 import com.wdgts.hud.engine.HudGlyph
 import com.wdgts.hud.engine.HudRules
+import com.wdgts.hud.engine.HudShapes
+import com.wdgts.hud.engine.ShapeMark
+import com.wdgts.hud.engine.Stripes
 import com.wdgts.hud.engine.TapRef
 import com.wdgts.hud.engine.Text
 import com.wdgts.hud.engine.Timer
@@ -41,6 +44,7 @@ import com.wdgts.panchang.numberFor
 import com.wdgts.panchang.sunsetMs
 import com.wdgts.widgets.GlyphMask
 import com.wdgts.widgets.STREAKS
+import com.wdgts.widgets.AppResolver
 import com.wdgts.widgets.Streaks
 import java.time.LocalDate
 import java.time.ZoneId
@@ -60,6 +64,8 @@ object HudSources {
     const val DISMISS_LOOK = "DISMISS_LOOK"
     const val DRIK = "DRIK"
     const val MUSIC_TOGGLE = "MUSIC_TOGGLE"
+    const val MUSIC_PREV = "MUSIC_PREV"
+    const val MUSIC_NEXT = "MUSIC_NEXT"
     const val SETTINGS = "SETTINGS"
     const val MATCH = "MATCH"
     const val BDAY = "BDAY"
@@ -140,6 +146,8 @@ object HudSources {
         val marks: List<Token> = when (HudPrefs.streakMarks(c)) {
             HudPrefs.MARKS_TALLY -> listOf(Tally(done, total, t))
             HudPrefs.MARKS_HANDS -> HudRules.hands(left.coerceAtMost(10)).map { GlyphToken(it, t) }
+            HudPrefs.MARKS_STRIPES -> listOf(Stripes(done, total, t))
+            HudPrefs.MARKS_ICONS -> pendingIcons(c, day, t).ifEmpty { listOf(DotGrid(done, total, t)) }
             else -> listOf(DotGrid(done, total, t))
         }
         val end = HudRules.countdownTokens(minutes.toInt(), t)
@@ -151,15 +159,23 @@ object HudSources {
         )
     }
 
+    /** The monochrome icons of the streak apps still open tonight, in a row (at most five, then "+N"); web tiles and apps without an icon are skipped. */
+    private fun pendingIcons(c: Context, day: Long, t: TapRef): List<Token> {
+        val open = STREAKS.filter { !Streaks.state(c, it, day).doneToday }
+        val pkgs = open.map { AppResolver.resolve(c, it) }.filter { it.isNotEmpty() && GlyphMask.forPackage(c, it) != null }
+        if (pkgs.isEmpty()) return emptyList()
+        val out = ArrayList<Token>()
+        for (p in pkgs.take(5)) out += Icon(AppIconKey(p), t)
+        if (pkgs.size > 5) out += Text("+${pkgs.size - 5}", t)
+        return out
+    }
+
     fun defaultChipApps(): Set<String> = MESSAGING.toSet()
 
     /** Notification counts per app, shown as up to three differently shaped chips, busiest first. */
     fun chips(c: Context): Block? {
-        val allowed = HudPrefs.chipApps(c) ?: MESSAGING.toSet()
-        val counts = HashMap<String, Int>()
-        for (pkg in allowed) HudSignals.counts[pkg]?.takeIf { it > 0 }?.let { counts[pkg] = it }
-        val sms = HudSignals.smsCount(c)
-        if (sms > 0) Telephony.Sms.getDefaultSmsPackage(c)?.takeIf { it in allowed }?.let { counts[it] = sms }
+        if (HudPrefs.notifStyle(c) == HudPrefs.NOTIF_MARKS) return null          // the marks on the date line stand in for the chips line
+        val counts = notifCounts(c)
         if (counts.isEmpty()) return null
         val tokens = ArrayList<Token>()
         val sorted = counts.entries.sortedByDescending { it.value }
@@ -178,6 +194,33 @@ object HudSources {
         return Block("chips", listOf(tokens), pairable = true)
     }
 
+    /** Notification counts of the apps that get a chip (or a mark): the settings list, else the built-in messaging apps. */
+    private fun notifCounts(c: Context): Map<String, Int> {
+        val allowed = HudPrefs.chipApps(c) ?: MESSAGING.toSet()
+        val counts = HashMap<String, Int>()
+        for (pkg in allowed) HudSignals.counts[pkg]?.takeIf { it > 0 }?.let { counts[pkg] = it }
+        val sms = HudSignals.smsCount(c)
+        if (sms > 0) Telephony.Sms.getDefaultSmsPackage(c)?.takeIf { it in allowed }?.let { counts[it] = sms }
+        return counts
+    }
+
+    /**
+     * The notification marks: one small Material shape in the ink colour for each app with notifications, busiest first,
+     * at most four and then a "+". An app keeps its shape ([HudShapes.markFor]); a tap opens it. No colour and no count,
+     * on purpose: the HUD is monochrome, and the shape only says which app is waiting.
+     */
+    fun marks(c: Context): List<Token> {
+        if (HudPrefs.notifStyle(c) != HudPrefs.NOTIF_MARKS) return emptyList()
+        val sorted = notifCounts(c).entries.sortedByDescending { it.value }
+        if (sorted.isEmpty()) return emptyList()
+        val out = ArrayList<Token>()
+        for ((pkg, _) in sorted.take(MAX_MARKS)) out += ShapeMark(HudShapes.markFor(pkg), tap(APP_PREFIX + pkg))
+        if (sorted.size > MAX_MARKS) out += Text("+", tap(SETTINGS))
+        return out
+    }
+
+    private const val MAX_MARKS = 4
+
     private fun label(c: Context, pkg: String): String =
         runCatching { c.packageManager.getApplicationLabel(c.packageManager.getApplicationInfo(pkg, 0)).toString() }
             .getOrDefault(pkg.substringAfterLast('.')).uppercase().take(4)
@@ -194,13 +237,13 @@ object HudSources {
     /**
      * The now-playing block, with the player's own icon. Styles (see [HudPrefs.musicLayout]):
      *  1 plain      [icon] TITLE [→] / ARTIST
-     *  2 by         [icon] TITLE (BY) ARTIST [rings]   (BY: a small knocked-out word in a filled circle)
+     *  2 by         [icon] TITLE (BY) ARTIST           (BY: a small knocked-out word in a filled circle)
      *  3 copyright  [icon] TITLE (c) [ARTIST]
      *  4 progress   [icon] TITLE [three rings, filled to the track position] ARTIST
      *  5 cover      [icon] TITLE [colour bar | cover | colour bar] ARTIST
      * 0 picks one per track so it does not flicker between updates. Styles 2-5 take a single line when it fits
      * (first with the button, then without) and otherwise two: the title line, then the artist with the same ornament.
-     * The button at the end is the arrow, a pause pill or the cassette pill ([HudPrefs.musicControl]).
+     * The button at the end is the arrow, a pause pill, the cassette pill, or previous | pause | next ([HudPrefs.musicControl]).
      * Titles are cleaned of "(Official Video)" and friends.
      */
     fun music(c: Context): Block? {
@@ -211,12 +254,18 @@ object HudSources {
         val pkg = MusicState.pkg
         val t = tap(APP_PREFIX + pkg)
         val lead: Token = if (GlyphMask.forPackage(c, pkg) != null) Icon(AppIconKey(pkg), t) else GlyphToken(HudGlyph.MUSIC_NOTE, t)
-        val control: Token = when (HudPrefs.musicControl(c)) {
-            HudPrefs.CONTROL_PAUSE -> GlyphToken(HudGlyph.PAUSE, tap(MUSIC_TOGGLE))
-            HudPrefs.CONTROL_CASSETTE -> GlyphToken(HudGlyph.CASSETTE, tap(MUSIC_TOGGLE))
-            else -> GlyphToken(HudGlyph.FOLLOWUP, t)
+        val control: List<Token> = when (HudPrefs.musicControl(c)) {
+            HudPrefs.CONTROL_PAUSE -> listOf(GlyphToken(HudGlyph.PAUSE, tap(MUSIC_TOGGLE)))
+            HudPrefs.CONTROL_CASSETTE -> listOf(GlyphToken(HudGlyph.CASSETTE, tap(MUSIC_TOGGLE)))
+            // a connected group, like the Material button group: previous | pause | next, all filled with the icons knocked out
+            HudPrefs.CONTROL_TRANSPORT -> listOf(
+                ChipSegment(GlyphKey(HudGlyph.SKIP_PREV), "", 1, tap(MUSIC_PREV)),
+                ChipSegment(GlyphKey(HudGlyph.PAUSE_BARS), "", 2, tap(MUSIC_TOGGLE), wide = true),
+                ChipSegment(GlyphKey(HudGlyph.SKIP_NEXT), "", 3, tap(MUSIC_NEXT)),
+            )
+            else -> listOf(GlyphToken(HudGlyph.FOLLOWUP, t))
         }
-        if (artist.isBlank()) return Block("music", listOf(listOf(lead, Text(title, t), control)))
+        if (artist.isBlank()) return Block("music", listOf(listOf<Token>(lead, Text(title, t)) + control))
 
         val art = MusicState.art
         var style = HudPrefs.musicLayout(c)
@@ -229,7 +278,7 @@ object HudSources {
         val name: Token
         val tail: List<Token>
         when (style) {
-            2 -> { orn = Badge(BadgeShape.CIRCLE, "BY", t); name = Text(artist, t); tail = listOf(GlyphToken(HudGlyph.RINGS, t)) }
+            2 -> { orn = Badge(BadgeShape.CIRCLE, "BY", t); name = Text(artist, t); tail = emptyList() }
             3 -> { orn = GlyphToken(HudGlyph.COPYRIGHT, t); name = Text("[$artist]", t); tail = emptyList() }
             4 -> { orn = ProgressMark(MusicState.progress(), t); name = Text(artist, t); tail = emptyList() }
             5 -> { val f = artFocus(); orn = ArtStrip(art, f.first, f.second, t); name = Text(artist, t); tail = emptyList() }
@@ -237,9 +286,9 @@ object HudSources {
         }
         val oneLine = if (style == 1) emptyList() else head + orn + name + tail
         val second: List<Token> = if (style == 1) listOf(name)
-            else if (style == 2) listOf(name) + tail          // BY only makes sense inline; under the title the rings follow the artist
+            else if (style == 2) listOf(name)                 // BY only makes sense inline; under the title it is just the artist
             else listOf(orn, name)
-        val compact = listOf(lead, Text(title, t), orn, name, control)
+        val compact = listOf<Token>(lead, Text(title, t), orn, name) + control
         val folds = if (oneLine.isEmpty()) emptyList() else listOf(oneLine + control, oneLine)
         // without the artist, so a two-line song does not need the fifth line (the setting can turn that off)
         val slim = if (HudPrefs.dropArtistFirst(c)) head + control else null

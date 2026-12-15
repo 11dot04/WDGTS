@@ -88,6 +88,7 @@ class HudHooks(private val c: Context) {
             addAction(android.app.NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
         }
         c.registerReceiver(receiver, f, Context.RECEIVER_NOT_EXPORTED)
+        HudBluetooth.attach(c)
         runCatching { c.getSystemService(CameraManager::class.java).registerTorchCallback(torch, handler) }
         runCatching { c.getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(net) }
         if (c.getSystemService(PowerManager::class.java).isInteractive && HudSignals.screenOnSince == 0L) {
@@ -100,6 +101,7 @@ class HudHooks(private val c: Context) {
         attached = false
         HudSmartspacerSource.stop()
         runCatching { c.unregisterReceiver(receiver) }
+        HudBluetooth.detach(c)
         runCatching { c.getSystemService(CameraManager::class.java).unregisterTorchCallback(torch) }
         runCatching { c.getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(net) }
     }
