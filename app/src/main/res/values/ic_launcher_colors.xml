@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- microTAG is lime, B-72 is pink, WDGTS is orange. -->
+    <color name="ic_launcher_background">#FF6A1F</color>
+</resources>
