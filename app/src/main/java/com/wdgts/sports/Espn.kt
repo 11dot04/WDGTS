@@ -69,7 +69,7 @@ object Espn {
     /** First of [urls] that answers 2xx; each failed attempt is logged with its HTTP status or exception. */
     private fun request(label: String, urls: List<String>, dbg: StringBuilder): String? {
         for (u in urls) {
-            val r = Http.probe(u, 15000)
+            val r = Http.probe(u, 8000)
             val body = r.body
             if (body != null) { dbg.append("$label: ${body.length / 1024} KB\n"); return body }
             dbg.append("$label: HTTP ${r.code}").append(r.err?.let { " $it" } ?: "").append('\n')
@@ -84,18 +84,31 @@ object Espn {
     ): Scan {
         val fmt = java.time.format.DateTimeFormatter.BASIC_ISO_DATE
         val range = from.format(fmt) + "-" + to.format(fmt)
+        // the leagues are asked at the same time: one after another, a slow connection could take minutes
+        class One(val ok: Boolean, val matches: List<Match>, val log: String)
+        val results = arrayOfNulls<One>(leagues.size)
+        val workers = leagues.mapIndexed { i, lg ->
+            kotlin.concurrent.thread(name = "espn-$lg") {
+                val log = StringBuilder()
+                // with the limit first, then without in case ESPN rejects that parameter
+                val json = request("$tag $lg", listOf(
+                    "$BASE/$lg/scoreboard?dates=$range&limit=300",
+                    "$BASE/$lg/scoreboard?dates=$range",
+                ), log)
+                results[i] = if (json == null) One(false, emptyList(), log.toString()) else {
+                    val ms = parse(json, lg, id)
+                    log.append("  ${ms.size} ours\n")
+                    One(true, ms, log.toString())
+                }
+            }
+        }
+        workers.forEach { it.join() }
         val all = ArrayList<Match>()
         var ok = false
-        for (lg in leagues) {
-            // with the limit first, then without in case ESPN rejects that parameter
-            val json = request("$tag $lg", listOf(
-                "$BASE/$lg/scoreboard?dates=$range&limit=300",
-                "$BASE/$lg/scoreboard?dates=$range",
-            ), dbg) ?: continue
-            ok = true
-            val ms = parse(json, lg, id)
-            dbg.append("  ${ms.size} ours\n")
-            all += ms
+        for (r in results) {
+            if (r == null) continue
+            dbg.append(r.log)
+            if (r.ok) { ok = true; all += r.matches }
         }
         return Scan(ok, all)
     }
