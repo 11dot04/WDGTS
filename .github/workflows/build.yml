@@ -59,16 +59,46 @@ jobs:
               || echo "roboto flex download failed; music widgets fall back to other faces"
           fi
 
-      - name: Build debug APK
-        run: gradle :app:assembleDebug --stacktrace
+      # The private key lives in repository secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD).
+      # Forks and pull requests have no secrets: the build then falls back to the Android debug key.
+      - name: Decode signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.p12"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+            echo "Signing with the release key."
+          else
+            echo "No signing secrets here; the APK will be signed with the debug key."
+          fi
+
+      - name: Build APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle :app:assembleRelease --stacktrace
+
+      - name: Name the APK
+        run: |
+          name="WDGTS-${GITHUB_REF_NAME//\//-}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$name"
+          echo "APK_NAME=$name" >> "$GITHUB_ENV"
+
+      # Every build of the same key prints the same fingerprint; if two builds differ, they will not install over each other.
+      - name: Show the signing certificate
+        run: |
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -1)
+          if [ -n "$signer" ]; then "$signer" verify --print-certs "$APK_NAME" | grep -i "SHA-256" || true; fi
 
       - uses: actions/upload-artifact@v4
         with:
-          name: wdgts-debug
-          path: app/build/outputs/apk/debug/*.apk
+          name: wdgts-apk
+          path: ${{ env.APK_NAME }}
 
       - name: Attach APK to release (tags only)
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" app/build/outputs/apk/debug/*.apk --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" "$APK_NAME" --generate-notes

@@ -44,6 +44,10 @@ android {
         getByName("release") {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
+        // a debug build signed with the release key (when it is available) installs over release builds and the other way round
+        getByName("debug") {
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+        }
     }
     buildFeatures {
         compose = true
