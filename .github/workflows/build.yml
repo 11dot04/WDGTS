@@ -97,6 +97,16 @@ jobs:
           name: wdgts-apk
           path: ${{ env.APK_NAME }}
 
+      # Decodes obfuscated crash logs (retrace)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wdgts-mapping
+          path: app/build/outputs/mapping/release/mapping.txt
+
+      - name: APK size
+        run: |
+          ls -l "$APK_NAME" | awk '{printf "APK size: %.1f MB\n", $5/1048576}'
+
       - name: Attach APK to release (tags only)
         if: startsWith(github.ref, 'refs/tags/v')
         env:

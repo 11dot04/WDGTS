@@ -43,6 +43,11 @@ android {
     buildTypes {
         getByName("release") {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            // R8 strips the unused code (material-icons-extended alone is thousands of classes the app barely touches) and
+            // the unused resources. If it ever breaks something, set both to false and everything is as it was.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         // a debug build signed with the release key (when it is available) installs over release builds and the other way round
         getByName("debug") {
