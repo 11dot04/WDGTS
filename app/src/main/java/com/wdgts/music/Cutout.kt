@@ -39,6 +39,8 @@ object Cutout {
             val seg = SubjectSegmentation.getClient(SubjectSegmenterOptions.Builder().enableForegroundBitmap().build())
             Tasks.await(seg.process(InputImage.fromBitmap(art, 0)), 25, TimeUnit.SECONDS).foregroundBitmap
         } catch (e: Exception) {
+            // not silent any more: a missing model or a broken ML Kit set-up shows in the log as "WDGTS cut-out failed"
+            android.util.Log.w("WDGTS", "cut-out failed: ${e.javaClass.simpleName}: ${e.message}", e)
             return Result.Retry
         }
         val why = if (fg == null) "no foreground" else reject(clean(fg, art), art)
@@ -162,7 +164,7 @@ object Cutout {
             if (!hasUsableSubject(fg)) return null
             FileOutputStream(f).use { fg.compress(Bitmap.CompressFormat.PNG, 100, it) }
             fg
-        }.getOrNull()
+        }.onFailure { android.util.Log.w("WDGTS", "cut-out failed: ${it.javaClass.simpleName}: ${it.message}", it) }.getOrNull()
     }
 
     /** A subject that is nothing, or the whole picture, gives no depth: skip it. */

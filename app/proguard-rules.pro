@@ -13,6 +13,15 @@
 -keep class com.kieronquinn.app.smartspacer.sdk.** { *; }
 -dontwarn com.kieronquinn.app.smartspacer.sdk.**
 
+# ML Kit (the Google Play services variants: the model lives in Play services, the app holds only a thin client). It
+# starts itself from component registrars that are named in the manifest and loaded by name, which R8 cannot see, so
+# without these rules the segmentation behind the Depth widget (and the cover text reader) fails to initialise.
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.internal.mlkit_** { *; }
+-keep class * implements com.google.firebase.components.ComponentRegistrar { *; }
+-dontwarn com.google.mlkit.**
+-dontwarn com.google.android.gms.internal.mlkit_**
+
 # Widget providers are created by class name when widgets are caught up after the screen was off (core/Awake.kt).
 # The manifest rules already keep them; this keeps the widget base class and its constructors for the same reason.
 -keep class com.wdgts.widgets.ImageWidget { *; }
