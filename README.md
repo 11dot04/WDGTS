@@ -147,3 +147,6 @@ GPL-3.0, see [LICENSE](LICENSE).
 
 Geist Mono, Google Sans Flex and Roboto Flex (SIL OFL), Google Material icons (Apache 2.0), Smartspacer SDK by
 Kieron Quinn (Apache 2.0), Open-Meteo, ESPN and Wikipedia for data.
+
+The single-colour club crests come from [football-crests-mono](https://github.com/11dot04/football-crests-mono), whose artwork is
+from [football-logos.cc](https://football-logos.cc) (credit and link asked for). Club crests are trademarks of their owners.

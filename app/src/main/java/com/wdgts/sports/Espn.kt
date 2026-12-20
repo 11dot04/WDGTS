@@ -180,6 +180,7 @@ object Crest {
         if (url.isBlank()) return
         val f = file(c, url)
         if (!f.exists()) Http.getBytes(url)?.let { f.writeBytes(it) }
+        MonoCrest.ensure(c, url)
     }
 
     fun load(c: Context, url: String): Bitmap? =

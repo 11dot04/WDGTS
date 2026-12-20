@@ -111,10 +111,10 @@ class TeamWidget : ImageWidget() {
 
         // opponent crest as a quiet watermark, bleeding off the bottom right
         val oppLogo = if (m.teamIsHome) m.awayLogo else m.homeLogo
-        Crest.load(ctx, oppLogo)?.let {
-            val s = 0.80f * minOf(w, h)
-            watermark(it, w - 0.55f * s, h - 0.70f * s, s, b.ink, b.paper)
-        }
+        val s = 0.80f * minOf(w, h)
+        val monoMark = MonoCrest.load(ctx, oppLogo)
+        if (monoMark != null) tinted(monoMark, w - 0.55f * s, h - 0.70f * s, s, mix(b.paper, b.ink, 0.15f))
+        else Crest.load(ctx, oppLogo)?.let { watermark(it, w - 0.55f * s, h - 0.70f * s, s, b.ink, b.paper) }
 
         // header, straight on the ground: "NEXT · AWAY", a rule running out to the competition on the right, and the
         // stadium on the line below, flush with the start of AWAY (not with the margin)
@@ -182,8 +182,8 @@ class TeamWidget : ImageWidget() {
         // crests
         val cs = 0.21f * minOf(w, h)
         val top = 0.05f * h
-        Crest.load(ctx, m.homeLogo)?.let { crest(it, pad, top, cs, fg) }
-        Crest.load(ctx, m.awayLogo)?.let { crest(it, w - pad - cs, top, cs, fg) }
+        crestOf(ctx, m.homeLogo, pad, top, cs, fg)
+        crestOf(ctx, m.awayLogo, w - pad - cs, top, cs, fg)
 
         // status chip between them
         val hs = m.homeScore.toIntOrNull()
@@ -247,6 +247,23 @@ class TeamWidget : ImageWidget() {
         val dw = bmp.width * s
         val dh = bmp.height * s
         drawBitmap(bmp, null, RectF(left + (size - dw) / 2, top + (size - dh) / 2, left + (size + dw) / 2, top + (size + dh) / 2), paint)
+    }
+
+    /** The team's single-colour crest in [tint]; without one, the ESPN picture as a duotone of it. */
+    private fun Canvas.crestOf(ctx: Context, url: String, left: Float, top: Float, size: Float, tint: Int) {
+        val mono = MonoCrest.load(ctx, url)
+        if (mono != null) tinted(mono, left, top, size, tint) else Crest.load(ctx, url)?.let { crest(it, left, top, size, tint) }
+    }
+
+    /** A white mask ([MonoCrest]) painted in one colour. */
+    private fun Canvas.tinted(mask: Bitmap, left: Float, top: Float, size: Float, color: Int) {
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).also {
+            it.colorFilter = android.graphics.PorterDuffColorFilter(color, android.graphics.PorterDuff.Mode.SRC_IN)
+        }
+        val s = size / maxOf(mask.width, mask.height)
+        val dw = mask.width * s
+        val dh = mask.height * s
+        drawBitmap(mask, null, RectF(left + (size - dw) / 2, top + (size - dh) / 2, left + (size + dw) / 2, top + (size + dh) / 2), paint)
     }
 
     /** Crest drawn as a one-colour duotone (luminance -> [tint]) so it matches the card. */

@@ -136,7 +136,9 @@ class HudWidget : ImageWidget() {
 
     /** A team crest: in colour, as a grey-toned copy in the HUD's ink, or in colour inside an outlined ring like the pills. */
     private fun drawCrest(ctx: Context, c: Canvas, key: CrestKey, x: Float, cy: Float, size: Float, ink: Int) {
-        val bmp = synchronized(crestBitmaps) {
+        // Mono: the single-colour crest, tinted in the ink; a team without one (or before it arrives) keeps the greyed ESPN picture
+        val mono = if (key.mode == HudFootball.CREST_MONO) com.wdgts.sports.MonoCrest.load(ctx, key.url) else null
+        val bmp = mono ?: synchronized(crestBitmaps) {
             crestBitmaps[key.url] ?: com.wdgts.sports.Crest.load(ctx, key.url)?.also {
                 if (crestBitmaps.size > 6) crestBitmaps.clear()
                 crestBitmaps[key.url] = it
@@ -154,7 +156,11 @@ class HudWidget : ImageWidget() {
         val k = box / max(bmp.width, bmp.height)
         val w = bmp.width * k
         val h = bmp.height * k
-        crestPaint.colorFilter = if (key.mode == HudFootball.CREST_MONO) monoFilter(ink) else null
+        crestPaint.colorFilter = when {
+            mono != null -> PorterDuffColorFilter(ink, PorterDuff.Mode.SRC_IN)
+            key.mode == HudFootball.CREST_MONO -> monoFilter(ink)
+            else -> null
+        }
         c.drawBitmap(bmp, null, RectF(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f), crestPaint)
         crestPaint.colorFilter = null
     }
