@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.RectF
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -37,6 +39,31 @@ object Render {
 
     /** A picture a widget is about to draw: null while pictures are off, so the widget falls back to its no-picture design. */
     fun <T> picture(p: T?): T? = if (noPictures.get() == true) null else p
+
+    /** A piece of lettering a widget drew: its box and its size, in pixels of the picture. */
+    class TextRun(val l: Float, val t: Float, val r: Float, val b: Float, val size: Float)
+
+    private val textRuns = ThreadLocal<ArrayList<TextRun>?>()
+
+    fun setTextRuns(into: ArrayList<TextRun>?) = textRuns.set(into)
+
+    /** Inside [block] (on this thread) every [label] reports where it drew and how big, into [into]. Only the AOD pass asks for this. */
+    inline fun <T> recordingText(into: ArrayList<TextRun>, block: () -> T): T {
+        setTextRuns(into)
+        try { return block() } finally { setTextRuns(null) }
+    }
+
+    fun recordingText(): Boolean = textRuns.get() != null
+
+    /** Called by [label] with the box of what it just drew; a no-op unless [recordingText] is on. */
+    @Suppress("DEPRECATION")
+    fun noteText(c: Canvas, l: Float, t: Float, r: Float, b: Float, size: Float) {
+        val into = textRuns.get() ?: return
+        val m = Matrix().also { c.getMatrix(it) }
+        val box = RectF(l, t, r, b)
+        m.mapRect(box)
+        into += TextRun(box.left, box.top, box.right, box.bottom, m.mapRadius(size))
+    }
 
     inline fun bitmap(w: Int, h: Int, block: Canvas.() -> Unit): Bitmap {
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)

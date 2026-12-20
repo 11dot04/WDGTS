@@ -231,7 +231,8 @@ fun WidgetImage(
                 val draw = { if (effInk != null && di != null) di(app, w, h, effInk) else kind.draw(app, w, h) }
                 if (aod) {
                     // the widget's own no-picture design, then the outline pass over the finished picture
-                    val r = AodFilter.apply(Render.withoutPictures(draw), density)
+                    val runs = ArrayList<Render.TextRun>()
+                    val r = AodFilter.apply(Render.recordingText(runs) { Render.withoutPictures(draw) }, density, runs)
                     r.hasCard to r.bitmap.asImageBitmap()
                 } else false to draw().asImageBitmap()
             }.getOrNull()

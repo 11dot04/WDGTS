@@ -102,7 +102,13 @@ fun Canvas.label(
 ): Float {
     val p = paintFor(s, size, color, tf, align, tracking, fvar)
     drawText(s, x, y, p)
-    return p.measureText(s)
+    val w = p.measureText(s)
+    if (Render.recordingText()) {
+        val left = when (align) { Paint.Align.LEFT -> x; Paint.Align.CENTER -> x - w / 2f; else -> x - w }
+        val fm = p.fontMetrics
+        Render.noteText(this, left, y + fm.ascent, left + w, y + fm.descent, size)
+    }
+    return w
 }
 
 fun measureText(s: String, size: Float, tf: Typeface, tracking: Float = 0f, fvar: String? = null): Float =

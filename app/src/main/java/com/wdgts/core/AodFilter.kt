@@ -15,13 +15,24 @@ import kotlin.math.roundToInt
  *    that thick, headlines included, stays solid, as do small text, rules and icons.
  *  - Small text knocked out of a big shape (the label in a pill) or sitting in it (a label on a giant glyph) comes out as solid
  *    white text, and the shape is just its outline. The counters of letters (the inside of an a or an e) are never filled.
+ *  - Lettering that [label] reported as big (a headline, a numeral, a giant glyph) never has its counters taken for cut-out text:
+ *    a hole inside it is the inside of a letter. Where a counter is too small to show an outline (heavy headline weights), the
+ *    letter stays solid instead, so the outline never closes the counter up. Only a hole inside small lettering, or inside no
+ *    reported lettering at all, can be text knocked out of a shape.
  *  - The card behind the widget is not drawn here: [Result.hasCard] says there was one, and the carousel draws its outline,
  *    so the outline can follow the item as it narrows.
  */
 object AodFilter {
     class Result(val bitmap: Bitmap, val hasCard: Boolean)
 
-    fun apply(src: Bitmap, density: Float): Result {
+    /** Lettering at least this big (dp) is "big": its counters are letters' insides, never cut-out text. */
+    private const val LETTER_DP = 24f
+
+    /** Lettering at least this big (dp) is a giant glyph: it is outlined whatever its counters look like. */
+    private const val GIANT_DP = 60f
+
+    /** [text] is every piece of lettering the widget drew ([Render.recordingText]); without it every thin hole is cut-out text. */
+    fun apply(src: Bitmap, density: Float, text: List<Render.TextRun> = emptyList()): Result {
         val w = src.width
         val h = src.height
         val n = w * h
@@ -61,31 +72,73 @@ object AodFilter {
         val thinHole = BooleanArray(n)
         val seen = BooleanArray(n)
         val queue = IntArray(n)
+        val letter = LETTER_DP * density
+        val giant = GIANT_DP * density
+        val seeds = IntArray(n)                 // ink next to a counter too small to outline: that letter stays solid
+        var nSeeds = 0
         for (start in 0 until n) if (holes[start] && !seen[start]) {
             var head = 0; var tail = 0
             queue[tail++] = start; seen[start] = true
             var fattest = 0
+            var sx = 0f; var sy = 0f
             while (head < tail) {
                 val p = queue[head++]
                 if (holeDist[p] > fattest) fattest = holeDist[p]
                 val x = p % w; val y = p / w
+                sx += x; sy += y
                 if (x > 0 && holes[p - 1] && !seen[p - 1]) { seen[p - 1] = true; queue[tail++] = p - 1 }
                 if (x < w - 1 && holes[p + 1] && !seen[p + 1]) { seen[p + 1] = true; queue[tail++] = p + 1 }
                 if (y > 0 && holes[p - w] && !seen[p - w]) { seen[p - w] = true; queue[tail++] = p - w }
                 if (y < h - 1 && holes[p + w] && !seen[p + w]) { seen[p + w] = true; queue[tail++] = p + w }
             }
-            if (fattest <= 3 * textStroke) for (i in 0 until tail) thinHole[queue[i]] = true
+            // which lettering is this hole in? (judged by its centre)
+            var inBig = false; var inSmall = false; var smallestBig = Float.MAX_VALUE
+            if (text.isNotEmpty()) {
+                val cx = sx / tail; val cy = sy / tail
+                for (r in text) if (cx >= r.l && cx <= r.r && cy >= r.t && cy <= r.b) {
+                    if (r.size >= letter) { inBig = true; smallestBig = min(smallestBig, r.size) } else inSmall = true
+                }
+            }
+            if (inBig && !inSmall) {
+                // a counter of big lettering: it stays a hole. If it is too small for an outline to leave it open, the letter stays solid.
+                if (smallestBig < giant && fattest <= 3 * 2 * line) {
+                    for (i in 0 until tail) {
+                        val p = queue[i]
+                        val x = p % w; val y = p / w
+                        if (x > 0 && ink[p - 1] && nSeeds < n) seeds[nSeeds++] = p - 1
+                        if (x < w - 1 && ink[p + 1] && nSeeds < n) seeds[nSeeds++] = p + 1
+                        if (y > 0 && ink[p - w] && nSeeds < n) seeds[nSeeds++] = p - w
+                        if (y < h - 1 && ink[p + w] && nSeeds < n) seeds[nSeeds++] = p + w
+                    }
+                }
+            } else if (fattest <= 3 * textStroke) for (i in 0 until tail) thinHole[queue[i]] = true
+        }
+
+        // the letters that stay solid: the ink pieces touching those counters
+        val keep = BooleanArray(n)
+        if (nSeeds > 0) {
+            var head = 0; var tail = 0
+            for (k in 0 until nSeeds) { val p = seeds[k]; if (!keep[p]) { keep[p] = true; queue[tail++] = p } }
+            while (head < tail) {
+                val p = queue[head++]
+                val x = p % w; val y = p / w
+                if (x > 0 && ink[p - 1] && !keep[p - 1]) { keep[p - 1] = true; queue[tail++] = p - 1 }
+                if (x < w - 1 && ink[p + 1] && !keep[p + 1]) { keep[p + 1] = true; queue[tail++] = p + 1 }
+                if (y > 0 && ink[p - w] && !keep[p - w]) { keep[p - w] = true; queue[tail++] = p - w }
+                if (y < h - 1 && ink[p + w] && !keep[p + w]) { keep[p + w] = true; queue[tail++] = p + w }
+            }
         }
 
         // the big shapes: the shape with its lettering filled in, opened by the big radius, so only thick parts are left
-        val shape = BooleanArray(n) { ink[it] || thinHole[it] }
+        val shape = BooleanArray(n) { (ink[it] && !keep[it]) || thinHole[it] }
         val core = erode(shape, w, h, big)
         val thick = dilate(core, w, h, big)
         val shapeEdge = erode(thick, w, h, line, outsideIsInside = true)
 
         val out = BooleanArray(n)
         for (i in 0 until n) {
-            out[i] = (ink[i] && !thick[i]) ||        // thin strokes stay as they are
+            out[i] = keep[i] ||                      // lettering whose counters are too small for an outline stays solid
+                (ink[i] && !thick[i]) ||             // thin strokes stay as they are
                 (thick[i] && !shapeEdge[i]) ||        // a big shape is its outline
                 (thinHole[i] && thick[i])             // lettering knocked out of it is solid
         }
