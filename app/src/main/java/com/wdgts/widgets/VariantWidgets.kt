@@ -115,21 +115,24 @@ class TithiEditorialWidget : ImageWidget() {
         val ry = 0.74f * h
         hairline(pad, ry, w - pad, ry, p.faint, 0.35f * u)
 
-        // tithi and month, then the end time
+        // tithi and month, then the end time: that keeps a column of its own at the right, and the names fit what is left,
+        // so a long month (Margashirsha) never runs under the time
+        val endZ = Instant.ofEpochMilli(d.tithiEndMs).atZone(zone)
+        val plus = if (endZ.toLocalDate().isAfter(d.date)) " +1D" else ""
+        val endText = timeFmt.format(endZ).uppercase() + plus
+        val colW = maxOf(measureText("UPTO", cs, mono, 0.08f, mv), measureText(endText, cs, mono, 0.08f, mv))
         val fs = 9.2f * u
         val lead = fs * 1.08f
         val base2 = h - pad
         val base1 = base2 - lead
-        val room = w - 2 * pad
+        val room = w - 2 * pad - colW - 3f * u
         val (s1, v1) = fitByAxis(d.tithiName.uppercase(), room, fs, tf, wght = 420)
         val (s2, v2) = fitByAxis(d.month.uppercase(), room, fs, tf, wght = 420)
         label(d.tithiName.uppercase(), pad, base1, s1, p.onSurface, tf, fvar = v1)
         label(d.month.uppercase(), pad, base2, s2, p.accent, tf, fvar = v2)
 
-        val endZ = Instant.ofEpochMilli(d.tithiEndMs).atZone(zone)
-        val plus = if (endZ.toLocalDate().isAfter(d.date)) " +1D" else ""
         label("UPTO", w - pad, base1 - 2.4f * u, cs, p.muted, mono, Paint.Align.RIGHT, 0.08f, mv)
-        label(timeFmt.format(endZ).uppercase() + plus, w - pad, base2 - 0.6f * u, cs, p.muted, mono, Paint.Align.RIGHT, 0.08f, mv)
+        label(endText, w - pad, base2 - 0.6f * u, cs, p.muted, mono, Paint.Align.RIGHT, 0.08f, mv)
     }
 }
 

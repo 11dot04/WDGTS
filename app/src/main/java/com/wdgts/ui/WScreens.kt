@@ -99,6 +99,7 @@ import com.wdgts.hud.engine.smartspacer.HudSmartspacerSource.Access
 import com.wdgts.music.MusicPrefs
 import com.wdgts.music.MusicState
 import com.wdgts.music.MusicWidgets
+import com.wdgts.sports.MonoCrest
 import com.wdgts.sports.TeamWidget
 import com.wdgts.widgets.CountdownBrutalWidget
 import com.wdgts.widgets.CountdownShapeWidget
@@ -1071,22 +1072,40 @@ private fun SportsScreen(onBack: () -> Unit) {
     var you by remember { mutableStateOf(Prefs.sportsMaterialYou(c)) }
     fun refresh() { TeamWidget().refreshAll(c.applicationContext); F1Widget().refreshAll(c.applicationContext); Preview.bump() }
 
+    var query by remember { mutableStateOf("") }
+    var teams by remember { mutableStateOf<List<MonoCrest.Team>>(emptyList()) }
+    LaunchedEffect(Unit) { teams = withContext(Dispatchers.IO) { MonoCrest.teams(c.applicationContext) } }
+    val current = teams.firstOrNull { it.id == team.trim() }
+    fun pick(t: MonoCrest.Team) {
+        team = t.id
+        if (t.id == "359") { if (tag.isBlank() || tag == "HOME") tag = "N5" } else if (tag.isBlank() || tag == "N5") tag = "HOME"
+        query = ""
+    }
+
     var first by remember { mutableStateOf(true) }
     LaunchedEffect(team, tag) {
         if (first) { first = false; return@LaunchedEffect }
         delay(700)
-        Prefs.setTeamId(c, team.trim()); Prefs.setHomeTag(c, tag.trim())
+        val id = team.trim()
+        val changed = id != Prefs.teamId(c)
+        Prefs.setTeamId(c, id); Prefs.setHomeTag(c, tag.trim())
+        // another team: what was fetched is the old team's match, so drop it and fetch the new one's
+        if (changed) { Prefs.setMatchJson(c, null); Prefs.setLiveLeague(c, null); TeamWidget().resync(c.applicationContext) }
         refresh()
     }
 
     WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Team, Kinds.F1), title = "Sports", spec = listOf(SpecItem(Prefs.teamId(c).toString(), "team id"))) }) {
         WCaption("Team match and F1")
-        WPlate("Team (ESPN)", "359 is Arsenal. The home tag is the short code shown for home games.") {
+        WPlate("Team", "Type a club or national team. The home tag is the short code shown for home games.") {
+            WField("Team name", query, { query = it }, Modifier.fillMaxWidth())
+            WCaption(if (current != null) "Showing ${current.name} (${current.countryName}), ESPN id $team" else "ESPN id $team")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 WField("ESPN team id", team, { team = it }, Modifier.weight(1f), KeyboardType.Number)
                 WField("Home tag", tag, { tag = it }, Modifier.weight(1f))
             }
         }
+        val found = MonoCrest.search(teams, query)
+        if (found.isNotEmpty()) WBlock("Teams", found.map { t -> WItem(t.name, t.countryName, onClick = { pick(t) }) })
         WBlock(
             "Colours",
             listOf(

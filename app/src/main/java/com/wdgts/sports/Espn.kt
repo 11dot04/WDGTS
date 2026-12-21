@@ -17,6 +17,41 @@ import java.time.format.DateTimeFormatter
 object Espn {
     private val LEAGUES = listOf("eng.1", "uefa.champions", "eng.fa", "eng.league_cup")
 
+    private val DOMESTIC = mapOf(
+        "england" to listOf("eng.1", "eng.2", "eng.3", "eng.4", "eng.fa", "eng.league_cup"),
+        "spain" to listOf("esp.1", "esp.2", "esp.copa_del_rey"),
+        "germany" to listOf("ger.1", "ger.2", "ger.dfb_pokal"),
+        "italy" to listOf("ita.1", "ita.2", "ita.coppa_italia"),
+        "france" to listOf("fra.1", "fra.2", "fra.coupe_de_france"),
+        "netherlands" to listOf("ned.1"), "portugal" to listOf("por.1"), "scotland" to listOf("sco.1"),
+        "belgium" to listOf("bel.1"), "turkey" to listOf("tur.1"), "usa" to listOf("usa.1"), "mexico" to listOf("mex.1"),
+        "brazil" to listOf("bra.1"), "argentina" to listOf("arg.1"), "saudi-arabia" to listOf("ksa.1"), "india" to listOf("ind.1"),
+    )
+    private val UEFA_CLUB = listOf("uefa.champions", "uefa.europa", "uefa.europa.conf")
+    private val UEFA = setOf(
+        "england", "spain", "germany", "italy", "france", "netherlands", "portugal", "scotland", "belgium", "turkey",
+        "czech-republic", "norway", "greece", "austria", "denmark", "switzerland", "croatia", "bulgaria", "poland", "sweden",
+        "bosnia-and-herzegovina", "cyprus", "israel", "latvia", "armenia", "georgia", "lithuania", "gibraltar", "andorra",
+        "azerbaijan", "albania", "kazakhstan", "slovenia", "ukraine", "slovakia", "hungary", "romania", "finland",
+    )
+    private val CONMEBOL = setOf("brazil", "argentina", "colombia", "ecuador", "paraguay", "uruguay")
+    private val NATIONAL = listOf("fifa.world", "fifa.friendly", "uefa.nations", "uefa.euro", "conmebol.america", "fifa.worldq.uefa", "fifa.worldq.conmebol")
+
+    /**
+     * The competitions to look in for this team: its own league and cups and the continental ones it can be in, from the country
+     * of its crest file. A team the crest map does not know gets the English set, as before.
+     */
+    private fun leaguesFor(c: Context, id: String): List<String> {
+        val country = MonoCrest.countryOf(c, id) ?: return LEAGUES
+        if (MonoCrest.isNational(c, id)) return NATIONAL
+        val continental = when (country) {
+            in UEFA -> UEFA_CLUB
+            in CONMEBOL -> listOf("conmebol.libertadores", "conmebol.sudamericana")
+            else -> emptyList()
+        }
+        return (DOMESTIC[country].orEmpty() + continental).ifEmpty { LEAGUES }
+    }
+
     /** [ok] is false when the network failed (the caller keeps what it had); [match] is null when no fixture exists. */
     class Fetch(val ok: Boolean, val match: Match?)
 
@@ -26,7 +61,7 @@ object Espn {
      */
     fun fetch(c: Context): Fetch {
         val id = Prefs.teamId(c)
-        val leagues = Prefs.liveLeague(c)?.let { listOf(it) } ?: LEAGUES    // while live, poll only that competition
+        val leagues = Prefs.liveLeague(c)?.let { listOf(it) } ?: leaguesFor(c, id)    // while live, poll only that competition
         val today = java.time.LocalDate.now()
         val now = System.currentTimeMillis()
         val dbg = StringBuilder()

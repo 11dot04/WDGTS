@@ -47,10 +47,52 @@ object MonoCrest {
         return o.keys().asSequence().associateWith { o.getString(it) }
     }
 
-    private fun pathFor(c: Context, id: String): String? {
-        val m = map ?: mapFile(c).takeIf { it.exists() }?.let { f -> runCatching { parse(f.readText()) }.getOrNull() }?.also { map = it }
-        return m?.get(id)
+    private fun loadMap(c: Context): Map<String, String>? =
+        map ?: mapFile(c).takeIf { it.exists() }?.let { f -> runCatching { parse(f.readText()) }.getOrNull() }?.also { map = it }
+
+    private fun pathFor(c: Context, id: String): String? = loadMap(c)?.get(id)
+
+    private fun refreshMap(c: Context) {
+        Http.get(RAW + "mappings/espn.json", 15_000)?.let { body ->
+            runCatching { parse(body) }.getOrNull()?.let { parsed -> mapFile(c).writeText(body); map = parsed; teamList = null }
+        }
     }
+
+    /** A team the crest repo knows: ESPN's id, and the country and slug of its file ("england", "manchester-united"). */
+    class Team(val id: String, val country: String, val slug: String) {
+        val name = words(slug)
+        val countryName = words(country)
+        val national get() = slug.endsWith("-national-team")
+    }
+
+    private fun words(s: String) = s.removeSuffix("-national-team").split('-').joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } }
+
+    @Volatile private var teamList: List<Team>? = null
+
+    /** Every team in the crest map, for picking a team by name. Blocking: fetches the map first if the app has none yet. */
+    fun teams(c: Context): List<Team> {
+        teamList?.let { return it }
+        if (!mapFile(c).exists()) refreshMap(c)
+        val m = loadMap(c) ?: return emptyList()
+        return m.map { (id, path) -> Team(id, path.substringBefore('/'), path.substringAfter('/')) }
+            .sortedWith(compareBy({ it.national }, { it.name }))
+            .also { teamList = it }
+    }
+
+    /** The teams whose name or country has every word of [query] in it, names that start with the query first. */
+    fun search(all: List<Team>, query: String): List<Team> {
+        val words = query.lowercase().split(' ', '-').filter { it.isNotBlank() }
+        if (words.isEmpty()) return emptyList()
+        val q = words.joinToString(" ")
+        return all.filter { t -> val hay = (t.name + " " + t.countryName).lowercase(); words.all { it in hay } }
+            .sortedBy { if (it.name.lowercase().startsWith(q)) 0 else 1 }
+            .take(6)
+    }
+
+    /** The country a team's crest file is filed under ("england"), or null when the crest map does not know the id. */
+    fun countryOf(c: Context, id: String): String? = pathFor(c, id)?.substringBefore('/')
+
+    fun isNational(c: Context, id: String): Boolean = pathFor(c, id)?.endsWith("-national-team") == true
 
     /** Fetches the map (weekly) and the crest for [url]'s team. Blocking: call it off the main thread, where [Crest.ensure] is called. */
     fun ensure(c: Context, url: String) {
@@ -60,9 +102,7 @@ object MonoCrest {
         val stale = !mf.exists() || now - mf.lastModified() > MAP_MAX_AGE_MS
         if (stale && now - mapTried > RETRY_MS / 6) {
             mapTried = now
-            Http.get(RAW + "mappings/espn.json", 15_000)?.let { body ->
-                runCatching { parse(body) }.getOrNull()?.let { parsed -> mf.writeText(body); map = parsed }
-            }
+            refreshMap(c)
         }
         val path = pathFor(c, id) ?: return
         val f = svgFile(c, path)

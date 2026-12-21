@@ -40,6 +40,11 @@ class TeamWidget : ImageWidget() {
         if (i.action == ACTION_TICK) async { sync(c) } else super.onReceive(c, i)
     }
 
+    /** Fetches the match again now (the team changed), off the main thread, and redraws every Team widget when it lands. */
+    fun resync(c: Context) {
+        kotlin.concurrent.thread(name = "wdgts-team") { sync(c) }
+    }
+
     private fun sync(c: Context) {
         val f = Espn.fetch(c)
         if (f.ok) Prefs.setMatchJson(c, f.match?.toJson())      // a successful fetch with no match clears the card
