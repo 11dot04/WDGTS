@@ -7,6 +7,18 @@ import com.wdgts.core.Prefs
 
 /** Finds the installed app for a streak tile by package or by (part of) its name; cached. */
 object AppResolver {
+    class App(val label: String, val pkg: String)
+
+    /** Every app with a launcher icon on this phone, by name. */
+    fun launchers(c: Context): List<App> {
+        val pm = c.packageManager
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        return pm.queryIntentActivities(launcher, PackageManager.ResolveInfoFlags.of(0))
+            .map { App(it.loadLabel(pm).toString(), it.activityInfo.packageName) }
+            .distinctBy { it.pkg }
+            .sortedBy { it.label.lowercase() }
+    }
+
     fun resolve(c: Context, def: StreakDef): String {
         if (def.web) return ""
         val pm = c.packageManager

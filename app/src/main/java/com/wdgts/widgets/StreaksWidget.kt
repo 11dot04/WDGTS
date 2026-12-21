@@ -74,7 +74,8 @@ class StreaksWidget : AppWidgetProvider() {
 
             val rv = RemoteViews(c.packageName, R.layout.widget_streaks)
             rv.setImageViewBitmap(R.id.img, bmp)
-            for (def in STREAKS) {
+            for (pl in StreakLayout.place(Streaks.list(c)) { Streaks.state(c, it, today).count }) {
+                val def = pl.def
                 val pi = PendingIntent.getActivity(
                     c, def.id.hashCode(),
                     Intent(c, TapActivity::class.java)
@@ -82,7 +83,7 @@ class StreaksWidget : AppWidgetProvider() {
                         .putExtra("streak", def.id),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 )
-                for (r in def.row until def.row + def.h) for (cc in def.col until def.col + def.w) {
+                for (r in pl.row until pl.row + pl.h) for (cc in pl.col until pl.col + pl.w) {
                     rv.setOnClickPendingIntent(CELLS[r][cc], pi)
                 }
             }
@@ -315,26 +316,33 @@ class StreaksWidget : AppWidgetProvider() {
             val shapes = Prefs.streakShapes(ctx)
             val countSize = (ch - gap) * 0.64f          // every count, in every tile, is this size
 
-            for (def in STREAKS) {
+            val placed = StreakLayout.place(Streaks.list(ctx)) { Streaks.state(ctx, it, today).count }
+            if (placed.isEmpty()) {
+                label("NO STREAKS", w / 2f, h / 2f, 4.4f * u, p.muted, Fonts.mono(ctx), Paint.Align.CENTER, 0.08f)
+                return
+            }
+            for ((idx, pl) in placed.withIndex()) {
+                val def = pl.def
                 val st = Streaks.state(ctx, def, today)
                 val rule = Streaks.rule(ctx, def)
                 val rect = RectF(
-                    inset + def.col * cw + gap / 2, inset + def.row * ch + gap / 2,
-                    inset + (def.col + def.w) * cw - gap / 2, inset + (def.row + def.h) * ch - gap / 2,
+                    inset + pl.col * cw + gap / 2, inset + pl.row * ch + gap / 2,
+                    inset + (pl.col + pl.w) * cw - gap / 2, inset + (pl.row + pl.h) * ch - gap / 2,
                 )
                 val fill = if (st.doneToday) p.surface else p.tertiary
                 val ink = if (st.doneToday) p.accent else p.surface
                 val rad = minOf(rect.width(), rect.height()) * 0.22f
                 val tilePaint = Paint(Paint.ANTI_ALIAS_FLAG).also { it.color = fill }
-                val shapeKind = if (shapes && def.w == 1 && def.h == 1) SHAPES[STREAKS.indexOf(def) % SHAPES.size] else null
+                val shapeKind = if (shapes && pl.w == 1 && pl.h == 1) SHAPES[idx % SHAPES.size] else null
                 if (shapeKind != null) drawPath(tileShape(rect, shapeKind), tilePaint) else drawRoundRect(rect, rad, rad, tilePaint)
 
-                val cells = def.w * def.h
+                val cells = pl.w * pl.h
                 val num = st.count.toString()
                 when {
                     cells >= 4 -> {      // big: icon top-left, light-weight count bottom-right
-                        icon(ctx, def, rect.left + 11f * u, rect.top + 11.5f * u, 11.5f * u, ink)   // KWGT icons are 49-66 px on a 486 px card
-                        val (sz, fv) = fitByAxis(num, rect.width() - 10f * u, countSize, tf, wght = 380, wdthMax = 100)
+                        val sc = if (cells > 4) sqrt(cells / 4f) else 1f          // a 4x2 or 4x4 tile is bigger all through
+                        icon(ctx, def, rect.left + 11f * u * sc, rect.top + 11.5f * u * sc, 11.5f * u * sc, ink)   // KWGT icons are 49-66 px on a 486 px card
+                        val (sz, fv) = fitByAxis(num, rect.width() - 10f * u, countSize * sc, tf, wght = 380, wdthMax = 100)
                         label(num, rect.right - 3.6f * u, rect.bottom - 3.4f * u, sz, ink, tf, Paint.Align.RIGHT, -0.02f, fv)
                         if (rule.cap > 0) shieldDots(rect.right - 4.2f * u, rect.top + 5.6f * u, dot, st.shields, rule.cap, ink)
                     }

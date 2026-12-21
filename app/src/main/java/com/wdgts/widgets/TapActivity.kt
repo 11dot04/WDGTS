@@ -11,7 +11,7 @@ import java.time.LocalDate
 class TapActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val def = STREAKS.firstOrNull { it.id == intent.getStringExtra("streak") }
+        val def = Streaks.list(this).firstOrNull { it.id == intent.getStringExtra("streak") }
         if (def != null) {
             val today = LocalDate.now().toEpochDay()
             val wasDone = Streaks.state(this, def, today).doneToday

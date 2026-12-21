@@ -135,10 +135,11 @@ object HudSources {
 
     /** 3 STREAKS LEFT / ●●●○○○ ⌊2H 10M, shown from 22:00 until midnight while any streak is still open. */
     fun streaks(c: Context, now: Long, zone: ZoneId, today: LocalDate, hour: Int): Block? {
-        if (hour < 22 || STREAKS.isEmpty()) return null
+        val all = Streaks.list(c)
+        if (hour < 22 || all.isEmpty()) return null
         val day = today.toEpochDay()
-        val total = STREAKS.size
-        val done = STREAKS.count { Streaks.state(c, it, day).doneToday }
+        val total = all.size
+        val done = all.count { Streaks.state(c, it, day).doneToday }
         val left = total - done
         if (left <= 0) return null
         val t = tap(SETTINGS)
@@ -161,7 +162,7 @@ object HudSources {
 
     /** The monochrome icons of the streak apps still open tonight, in a row (at most five, then "+N"); web tiles and apps without an icon are skipped. */
     private fun pendingIcons(c: Context, day: Long, t: TapRef): List<Token> {
-        val open = STREAKS.filter { !Streaks.state(c, it, day).doneToday }
+        val open = Streaks.list(c).filter { !Streaks.state(c, it, day).doneToday }
         val pkgs = open.map { AppResolver.resolve(c, it) }.filter { it.isNotEmpty() && GlyphMask.forPackage(c, it) != null }
         if (pkgs.isEmpty()) return emptyList()
         val out = ArrayList<Token>()

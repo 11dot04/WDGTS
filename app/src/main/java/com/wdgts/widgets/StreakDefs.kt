@@ -19,6 +19,10 @@ data class StreakDef(
     val invert: Boolean = false,
 )
 
+/** The widget's grid has 16 cells; at most one tile per cell. */
+const val MAX_STREAKS = 16
+
+/** The set every install starts with; the user's own set (see [Streaks.list]) replaces it. */
 val STREAKS = listOf(
     StreakDef("duo", "Duolingo", 0, 0, 2, 2, pkg = "com.duolingo", seed = 1035),
     StreakDef("brilliant", "Brilliant", 0, 2, 2, 2, pkg = "org.brilliant.android", match = "brilliant", seed = 304),

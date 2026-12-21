@@ -137,7 +137,7 @@ fun WHome(go: (Screen, Offset) -> Unit) {
             WLabel("Widgets", count = 9)
             BrickRow {
                 BrickPill("Panchang", icon = Icons.Rounded.NightsStay) { go(Screen.Panchang, it) }
-                BrickPill("Streaks", "${STREAKS.size}", Icons.Rounded.LocalFireDepartment, hollow = true) { go(Screen.Streaks, it) }
+                BrickPill("Streaks", "${com.wdgts.widgets.Streaks.list(c).size}", Icons.Rounded.LocalFireDepartment, hollow = true) { go(Screen.Streaks, it) }
             }
             BrickRow(end = true) {
                 BrickPill("Countdown", "${daysLeft}D", Icons.Rounded.HourglassBottom, hollow = true) { go(Screen.Countdown, it) }

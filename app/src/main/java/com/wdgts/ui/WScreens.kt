@@ -108,6 +108,8 @@ import com.wdgts.widgets.STREAKS
 import com.wdgts.widgets.StreakDef
 import com.wdgts.widgets.Streaks
 import com.wdgts.widgets.StreaksWidget
+import com.wdgts.widgets.AppResolver
+import com.wdgts.widgets.MAX_STREAKS
 import com.wdgts.widgets.TithiWidget
 import com.wdgts.widgets.refreshEverything
 import com.wdgts.widgets.refreshKanjiWidgets
@@ -949,9 +951,16 @@ private fun StreaksScreen(onBack: () -> Unit) {
     val c = LocalContext.current
     val today = remember { LocalDate.now().toEpochDay() }
     var shapes by remember { mutableStateOf(Prefs.streakShapes(c)) }
+    var defs by remember { mutableStateOf(Streaks.list(c)) }
+    var query by remember { mutableStateOf("") }
+    var apps by remember { mutableStateOf<List<AppResolver.App>>(emptyList()) }
+    LaunchedEffect(Unit) { apps = withContext(Dispatchers.IO) { AppResolver.launchers(c.applicationContext) } }
+    fun commit(next: List<StreakDef>) {
+        defs = next; Streaks.save(c, next); StreaksWidget.refreshAll(c.applicationContext); Preview.bump()
+    }
 
-    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Streaks), height = 190.dp, title = "Streaks", spec = listOf(SpecItem(STREAKS.size.toString(), "tiles"))) }) {
-        WCaption("${STREAKS.size} tiles · tap one to edit its rules")
+    WSubFrame(onBack, pinned = { PreviewStage(listOf(Kinds.Streaks), height = 190.dp, title = "Streaks", spec = listOf(SpecItem(defs.size.toString(), "tiles"))) }) {
+        WCaption("${defs.size} of $MAX_STREAKS tiles · the bigger the streak, the bigger its tile")
         WBlock(
             "Tiles",
             listOf(
@@ -960,13 +969,22 @@ private fun StreaksScreen(onBack: () -> Unit) {
                 }),
             ),
         )
-        WLabel("Rules", count = STREAKS.size)
-        STREAKS.forEach { def -> StreakCard(def, today) }
+        if (defs.size < MAX_STREAKS) {
+            WPlate("Add an app", "Search the apps on this phone. The widget holds up to $MAX_STREAKS and re-fits its tiles to the number.") {
+                WField("App name", query, { query = it }, Modifier.fillMaxWidth())
+            }
+            val hits = apps.filter { a -> query.isNotBlank() && a.label.contains(query.trim(), ignoreCase = true) && defs.none { it.pkg == a.pkg } }.take(6)
+            if (hits.isNotEmpty()) WBlock("Apps", hits.map { a -> WItem(a.label, a.pkg, onClick = { commit(defs + Streaks.defFor(a.pkg, a.label)); query = "" }) })
+        } else WCaption("$MAX_STREAKS tiles is all the widget holds. Remove one to add another.")
+        WLabel("Rules", count = defs.size)
+        defs.forEach { def ->
+            androidx.compose.runtime.key(def.id) { StreakCard(def, today, onRemove = { commit(defs.filter { it.id != def.id }) }) }
+        }
     }
 }
 
 @Composable
-private fun StreakCard(def: StreakDef, today: Long) {
+private fun StreakCard(def: StreakDef, today: Long, onRemove: () -> Unit) {
     val c = LocalContext.current
     val p = LocalW.current
     val v = remember { Streaks.state(c, def, today) }
@@ -1016,6 +1034,7 @@ private fun StreakCard(def: StreakDef, today: Long) {
                     }
                     WSwitch(reset, { reset = it })
                 }
+                WButton("Remove from the widget", onRemove, Modifier.fillMaxWidth(), filled = false)
             }
         }
     }

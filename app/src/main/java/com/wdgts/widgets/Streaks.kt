@@ -2,6 +2,8 @@ package com.wdgts.widgets
 
 import android.content.Context
 import com.wdgts.core.Prefs
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Streak state + rules. A tile only knows what you tell it (tap the tile, or set it in settings), so
@@ -13,6 +15,38 @@ import com.wdgts.core.Prefs
  */
 object Streaks {
     const val SEED_VERSION = 2
+
+    /** The tiles on the widget: the user's own set, or [STREAKS] until they change it. Their size and place come from [StreakLayout]. */
+    fun list(c: Context): List<StreakDef> {
+        val s = Prefs.raw(c).getString("streak_apps", null) ?: return STREAKS
+        return runCatching {
+            val a = JSONArray(s)
+            (0 until a.length()).map { i ->
+                val o = a.getJSONObject(i)
+                StreakDef(
+                    o.getString("id"), o.getString("label"), 0, 0, 1, 1,
+                    pkg = o.optString("pkg"), match = o.optString("match"), web = o.optBoolean("web"),
+                    url = o.optString("url"), seed = o.optInt("seed"), invert = o.optBoolean("invert"),
+                )
+            }
+        }.getOrNull()?.take(MAX_STREAKS) ?: STREAKS
+    }
+
+    fun save(c: Context, defs: List<StreakDef>) {
+        val a = JSONArray()
+        for (d in defs.take(MAX_STREAKS)) a.put(
+            JSONObject().put("id", d.id).put("label", d.label).put("pkg", d.pkg).put("match", d.match)
+                .put("web", d.web).put("url", d.url).put("seed", d.seed).put("invert", d.invert),
+        )
+        Prefs.raw(c).edit().putString("streak_apps", a.toString()).apply()
+    }
+
+    /**
+     * The tile for an installed app. An app of the starting set keeps its old tile (and with it its count and rules); any
+     * other gets one with its own id, so what it counts is kept if it is removed and added again.
+     */
+    fun defFor(pkg: String, label: String): StreakDef =
+        STREAKS.firstOrNull { it.pkg == pkg } ?: StreakDef("app_" + pkg.replace('.', '_'), label, 0, 0, 1, 1, pkg = pkg)
 
     data class Rule(val earn: Int, val cap: Int, val grace: Int, val autoReset: Boolean)
     data class View(val count: Int, val doneToday: Boolean, val shields: Int)
