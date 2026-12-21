@@ -54,6 +54,7 @@ class ExamplesWidget : AppWidgetProvider() {
             val idx = day?.let { Prefs.exIndex(c, it.kanji) } ?: 0
             val bmp = Look.scope(c) { Render.bitmap(w, h) { drawExample(c, w, h, day, idx) } }
             val rv = RemoteViews(c.packageName, R.layout.widget_examples)
+            Look.background(c, rv)
             rv.setImageViewBitmap(R.id.img, bmp)
             rv.setOnClickPendingIntent(
                 R.id.zone_main,

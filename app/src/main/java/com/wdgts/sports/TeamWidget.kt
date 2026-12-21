@@ -118,7 +118,7 @@ class TeamWidget : ImageWidget() {
         val oppLogo = if (m.teamIsHome) m.awayLogo else m.homeLogo
         val s = 0.80f * minOf(w, h)
         val monoMark = MonoCrest.load(ctx, oppLogo)
-        if (monoMark != null) tinted(monoMark, w - 0.55f * s, h - 0.70f * s, s, mix(b.paper, b.ink, 0.15f))
+        if (monoMark != null) { if (!Look.on()) tinted(monoMark, w - 0.55f * s, h - 0.70f * s, s, mix(b.paper, b.ink, 0.15f)) }   // no watermark in the black style
         else Crest.load(ctx, oppLogo)?.let { watermark(it, w - 0.55f * s, h - 0.70f * s, s, b.ink, b.paper) }
 
         // header, straight on the ground: "NEXT · AWAY", a rule running out to the competition on the right, and the

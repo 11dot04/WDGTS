@@ -83,6 +83,7 @@ class KanjiWidget : AppWidgetProvider() {
             val bmp = Look.scope(c) { Render.bitmap(w, h) { drawKanji(c, w, h, day) } }
 
             val rv = RemoteViews(c.packageName, R.layout.widget_kanji)
+            Look.background(c, rv)
             rv.setImageViewBitmap(R.id.img, bmp)
             rv.setViewVisibility(R.id.anim, View.INVISIBLE)
             val animate = PendingIntent.getBroadcast(

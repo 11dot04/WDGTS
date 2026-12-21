@@ -79,6 +79,7 @@ class TithiWidget : AppWidgetProvider() {
 
             val bmp = Look.scope(c) { Render.bitmap(w, h) { drawTithi(c, w, h, d, off, zone) } }
             val rv = RemoteViews(c.packageName, R.layout.widget_tithi)
+            Look.background(c, rv)
             rv.setImageViewBitmap(R.id.img, bmp)
 
             val drik = PendingIntent.getActivity(

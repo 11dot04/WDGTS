@@ -45,6 +45,7 @@ abstract class ImageWidget(private val defDp: Int = 170) : AppWidgetProvider() {
         val bmp = if (blackStyle) Look.scope(c) { Render.bitmap(w, h) { paint(c, w, h) } } else Render.bitmap(w, h) { paint(c, w, h) }
         val rv = RemoteViews(c.packageName, layoutRes)
         rv.setImageViewBitmap(R.id.img, bmp)
+        if (blackStyle) Look.background(c, rv)
         bind(c, rv, id)
         m.updateAppWidget(id, rv)
     }

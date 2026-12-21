@@ -340,15 +340,23 @@ class StreaksWidget : AppWidgetProvider() {
 
                 val cells = pl.w * pl.h
                 val num = st.count.toString()
+                val strip = minOf(pl.w, pl.h) == 1 && cells >= 2        // one cell thick: wide (icon left, count right) or tall
                 when {
-                    cells >= 4 -> {      // big: icon top-left, light-weight count bottom-right
+                    cells >= 4 && !strip -> {      // big: icon top-left, light-weight count bottom-right
                         val sc = if (cells > 4) sqrt(cells / 4f) else 1f          // a 4x2 or 4x4 tile is bigger all through
                         icon(ctx, def, rect.left + 11f * u * sc, rect.top + 11.5f * u * sc, 11.5f * u * sc, ink)   // KWGT icons are 49-66 px on a 486 px card
                         val (sz, fv) = fitByAxis(num, rect.width() - 10f * u, countSize * sc, tf, wght = 380, wdthMax = 100)
                         label(num, rect.right - 3.6f * u, rect.bottom - 3.4f * u, sz, ink, tf, Paint.Align.RIGHT, -0.02f, fv)
                         if (rule.cap > 0) shieldDots(rect.right - 4.2f * u, rect.top + 5.6f * u, dot, st.shields, rule.cap, ink)
                     }
-                    cells == 2 -> {      // wide: icon left, count right
+                    strip && pl.h > pl.w -> {      // tall: icon on top, count under it
+                        val tw = rect.width()
+                        icon(ctx, def, rect.centerX(), rect.top + tw * 0.52f, tw * 0.62f, ink)
+                        val (sz, fv) = fitByAxis(num, rect.width() - 5f * u, countSize, tf, wght = 380, wdthMax = 100)
+                        label(num, rect.centerX(), rect.bottom - 3.4f * u, sz, ink, tf, Paint.Align.CENTER, -0.02f, fv)
+                        if (rule.cap > 0) shieldDots(rect.centerX(), rect.top + tw * 1.12f, dot, st.shields, rule.cap, ink, centred = true)
+                    }
+                    strip -> {      // wide: icon left, count right
                         // shields sit in the free strip under the icon, which moves up to make room for them
                         val up = if (rule.cap > 0) 1.5f * u else 0f
                         val icx = rect.left + rect.height() * 0.52f

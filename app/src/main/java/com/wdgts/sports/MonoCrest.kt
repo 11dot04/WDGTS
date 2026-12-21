@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import com.wdgts.core.Look
 import com.wdgts.core.Render
 import com.wdgts.data.Http
 import com.wdgts.hud.engine.SvgGlyph
@@ -114,7 +115,8 @@ object MonoCrest {
 
     /** The team's crest as a white-on-transparent mask to tint, or null (then use the ESPN picture). Never touches the network. */
     fun load(c: Context, url: String): Bitmap? {
-        if (url.isBlank() || Render.picture(url) == null) return null
+        if (url.isBlank()) return null
+        if (!Look.on() && Render.picture(url) == null) return null     // a mask is not a picture: the black style keeps it
         val id = idOf(url) ?: return null
         val path = pathFor(c, id) ?: return null
         synchronized(masks) { masks[path]?.let { return it } }
