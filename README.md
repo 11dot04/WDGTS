@@ -1,13 +1,14 @@
 <p align="center">
-  <img src="docs/screenshots/icon.png" width="112" alt="WDGTS icon">
+  <img src="docs/screenshots/icon.png" width="140" alt="WDGTS icon">
 </p>
 
 <h1 align="center">WDGTS</h1>
 
 <p align="center">
-  Home-screen widgets and Quick Settings tiles for Android, drawn in code in a Material 3 Expressive, poster-style language.
+  Home-screen widgets and Quick Settings tiles for Android, drawn in code in a Material 3 Expressive, editorial language.
 </p>
 
+<!--
 <p align="center">
   <img src="docs/screenshots/screenshot-1.png" width="30%" alt="Home screen with the HUD and widgets">
   <img src="docs/screenshots/screenshot-2.png" width="30%" alt="App home">
@@ -21,6 +22,7 @@
   <img src="docs/screenshots/screenshot-5.png" width="30%" alt="Widget strip">
 </p>
 </details>
+-->
 
 ## What it is
 
@@ -149,4 +151,4 @@ Geist Mono, Google Sans Flex and Roboto Flex (SIL OFL), Google Material icons (A
 Kieron Quinn (Apache 2.0), Open-Meteo, ESPN and Wikipedia for data.
 
 The single-colour club crests come from [football-crests-mono](https://github.com/11dot04/football-crests-mono), whose artwork is
-from [football-logos.cc](https://football-logos.cc) (credit and link asked for). Club crests are trademarks of their owners.
+from [football-logos.cc](https://football-logos.cc). Club crests are trademarks of their owners.
