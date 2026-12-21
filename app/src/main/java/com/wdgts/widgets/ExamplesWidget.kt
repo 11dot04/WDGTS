@@ -52,7 +52,7 @@ class ExamplesWidget : AppWidgetProvider() {
             val (w, h) = Render.sizePx(c, m, id, 170, 170)
             val day = KanjiRepo.cached(c)
             val idx = day?.let { Prefs.exIndex(c, it.kanji) } ?: 0
-            val bmp = Render.bitmap(w, h) { drawExample(c, w, h, day, idx) }
+            val bmp = Look.scope(c) { Render.bitmap(w, h) { drawExample(c, w, h, day, idx) } }
             val rv = RemoteViews(c.packageName, R.layout.widget_examples)
             rv.setImageViewBitmap(R.id.img, bmp)
             rv.setOnClickPendingIntent(

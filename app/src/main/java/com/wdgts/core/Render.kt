@@ -67,7 +67,9 @@ object Render {
 
     inline fun bitmap(w: Int, h: Int, block: Canvas.() -> Unit): Bitmap {
         val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        Canvas(b).block()
+        val c = Look.canvas(b)
+        c.block()
+        if (c is AodCanvas) c.finish()
         return b
     }
 }

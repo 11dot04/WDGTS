@@ -77,7 +77,7 @@ class TithiWidget : AppWidgetProvider() {
             val shown = today.plusDays(off.toLong())
             val d = Panchang.compute(shown, zone, Prefs.lat(c), Prefs.lon(c), Prefs.purnimanta(c))
 
-            val bmp = Render.bitmap(w, h) { drawTithi(c, w, h, d, off, zone) }
+            val bmp = Look.scope(c) { Render.bitmap(w, h) { drawTithi(c, w, h, d, off, zone) } }
             val rv = RemoteViews(c.packageName, R.layout.widget_tithi)
             rv.setImageViewBitmap(R.id.img, bmp)
 

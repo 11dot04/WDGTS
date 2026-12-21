@@ -45,6 +45,7 @@ import kotlin.math.max
  */
 class HudWidget : ImageWidget() {
     override val layoutRes: Int = R.layout.widget_hud
+    override val blackStyle: Boolean = false
 
     override fun onUpdate(c: Context, m: AppWidgetManager, ids: IntArray) {
         HudPrefs.syncGeometry(c)

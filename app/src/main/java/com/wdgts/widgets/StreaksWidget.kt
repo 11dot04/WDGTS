@@ -70,7 +70,7 @@ class StreaksWidget : AppWidgetProvider() {
         private fun render(c: Context, m: AppWidgetManager, id: Int) {
             val (w, h) = Render.sizePx(c, m, id, 200, 200)
             val today = LocalDate.now().toEpochDay()
-            val bmp = Render.bitmap(w, h) { drawStreaks(c, w, h, today) }
+            val bmp = Look.scope(c) { Render.bitmap(w, h) { drawStreaks(c, w, h, today) } }
 
             val rv = RemoteViews(c.packageName, R.layout.widget_streaks)
             rv.setImageViewBitmap(R.id.img, bmp)
@@ -329,8 +329,10 @@ class StreaksWidget : AppWidgetProvider() {
                     inset + pl.col * cw + gap / 2, inset + pl.row * ch + gap / 2,
                     inset + (pl.col + pl.w) * cw - gap / 2, inset + (pl.row + pl.h) * ch - gap / 2,
                 )
-                val fill = if (st.doneToday) p.surface else p.tertiary
-                val ink = if (st.doneToday) p.accent else p.surface
+                // in the black style a done tile is the quieter outline and a pending one the full white
+                val black = Look.on()
+                val fill = if (black) (if (st.doneToday) alpha(Color.WHITE, 110) else Color.WHITE) else if (st.doneToday) p.surface else p.tertiary
+                val ink = if (black) (if (st.doneToday) alpha(Color.WHITE, 170) else Color.WHITE) else if (st.doneToday) p.accent else p.surface
                 val rad = minOf(rect.width(), rect.height()) * 0.22f
                 val tilePaint = Paint(Paint.ANTI_ALIAS_FLAG).also { it.color = fill }
                 val shapeKind = if (shapes && pl.w == 1 && pl.h == 1) SHAPES[idx % SHAPES.size] else null

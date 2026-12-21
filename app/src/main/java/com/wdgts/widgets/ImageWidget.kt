@@ -10,12 +10,16 @@ import android.graphics.Canvas
 import android.os.Bundle
 import android.widget.RemoteViews
 import com.wdgts.R
+import com.wdgts.core.Look
 import com.wdgts.core.Render
 
 /** One bitmap + tap zones. Subclasses only draw ([paint]) and wire clicks ([bind]). */
 abstract class ImageWidget(private val defDp: Int = 170) : AppWidgetProvider() {
 
     protected open val layoutRes: Int = R.layout.widget_simple
+
+    /** False for a widget with a look of its own that the black style would only damage (the HUD). */
+    protected open val blackStyle: Boolean = true
     protected abstract fun Canvas.paint(ctx: Context, w: Int, h: Int)
     protected open fun bind(ctx: Context, rv: RemoteViews) {}
 
@@ -38,7 +42,7 @@ abstract class ImageWidget(private val defDp: Int = 170) : AppWidgetProvider() {
 
     protected open fun render(c: Context, m: AppWidgetManager, id: Int) {
         val (w, h) = Render.sizePx(c, m, id, defDp, defDp)
-        val bmp = Render.bitmap(w, h) { paint(c, w, h) }
+        val bmp = if (blackStyle) Look.scope(c) { Render.bitmap(w, h) { paint(c, w, h) } } else Render.bitmap(w, h) { paint(c, w, h) }
         val rv = RemoteViews(c.packageName, layoutRes)
         rv.setImageViewBitmap(R.id.img, bmp)
         bind(c, rv, id)

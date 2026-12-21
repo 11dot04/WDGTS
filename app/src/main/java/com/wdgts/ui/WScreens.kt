@@ -1393,6 +1393,7 @@ private fun ConnectionsScreen(ssTick: Int, onBack: () -> Unit) {
 private fun LookScreen(onBack: () -> Unit) {
     val c = LocalContext.current
     var sysFont by remember { mutableStateOf(Prefs.systemFont(c)) }
+    var blackStyle by remember { mutableIntStateOf(Prefs.aodLook(c)) }
     val version = remember {
         runCatching { c.packageManager.getPackageInfo(c.packageName, 0).versionName }.getOrNull() ?: "dev"
     }
@@ -1415,6 +1416,11 @@ private fun LookScreen(onBack: () -> Unit) {
                 WItem("Haptics", "Taps and toggles.", UiPrefs.haptics, { UiPrefs.setHaptics(c, it) }),
             ),
         )
+        WPlate("Black style", "Widgets drawn as white outlines on nothing, for black or dimmed wallpapers. Music, the HUD and Breathe keep their own look.", count = 3) {
+            WChips(listOf("Off", "On", "Battery saver"), blackStyle) {
+                blackStyle = it; Prefs.setAodLook(c, it); refreshEverything(c.applicationContext); Preview.bump()
+            }
+        }
         WBlock(
             "Widgets",
             listOf(

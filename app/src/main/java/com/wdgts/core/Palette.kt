@@ -2,6 +2,7 @@ package com.wdgts.core
 
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Color
 
 /**
  * Material You colours, mapped the way the KWGT set uses them: surfaces from the SECONDARY palette
@@ -19,7 +20,15 @@ class Palette private constructor(
     val tertiary: Int,   // tertiary tone 80, the lavender
 ) {
     companion object {
+        /** The black style: white, the quieter tones as white at lower alpha. Fills become outlines, so every "surface" is white too. */
+        private val AOD = Palette(
+            surface = Color.WHITE, tile = alpha(Color.WHITE, 90), done = alpha(Color.WHITE, 140),
+            onSurface = Color.WHITE, muted = alpha(Color.WHITE, 190), faint = alpha(Color.WHITE, 120),
+            accent = Color.WHITE, onAccent = Color.WHITE, tertiary = Color.WHITE,
+        )
+
         fun of(c: Context): Palette {
+            if (Look.on()) return AOD
             val night = (c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
                 Configuration.UI_MODE_NIGHT_YES
             fun k(id: Int) = c.getColor(id)

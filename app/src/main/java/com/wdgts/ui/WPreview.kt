@@ -60,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.wdgts.core.AodFilter
+import com.wdgts.core.Look
 import com.wdgts.core.Render
 import com.wdgts.f1.F1Widget
 import com.wdgts.hud.HudWidget
@@ -230,10 +231,17 @@ fun WidgetImage(
                 val di = kind.drawInk
                 val draw = { if (effInk != null && di != null) di(app, w, h, effInk) else kind.draw(app, w, h) }
                 if (aod) {
-                    // the widget's own no-picture design, then the outline pass over the finished picture
-                    val runs = ArrayList<Render.TextRun>()
-                    val r = AodFilter.apply(Render.recordingText(runs) { Render.withoutPictures(draw) }, density, runs)
-                    r.hasCard to r.bitmap.asImageBitmap()
+                    if (kind.drawInk == null) {
+                        // the widget's own drawing in the black style: white outlines and lettering, no pictures, no filter
+                        val pic = Look.aod { draw() }
+                        if (Look.drewVector()) Look.sawCard() to pic.asImageBitmap()
+                        else AodFilter.apply(pic, density).let { it.hasCard to it.bitmap.asImageBitmap() }
+                    } else {
+                        // the HUD writes straight onto the wallpaper: its finished picture gets the outline pass
+                        val runs = ArrayList<Render.TextRun>()
+                        val r = AodFilter.apply(Render.recordingText(runs) { Render.withoutPictures(draw) }, density, runs)
+                        r.hasCard to r.bitmap.asImageBitmap()
+                    }
                 } else false to draw().asImageBitmap()
             }.getOrNull()
         }

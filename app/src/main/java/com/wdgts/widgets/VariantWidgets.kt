@@ -172,10 +172,10 @@ class KanjiGiantWidget : ImageWidget() {
         val textLayer = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val gtf = Typeface.create(Typeface.SANS_SERIF, 700, false)
         val gs = 1.38f * minOf(w, h)
-        val gc = Canvas(glyphLayer)
+        val gc = Look.canvas(glyphLayer)
         gc.label(day.kanji, 0.60f * w, baselineFor(0.50f * h, gs, gtf), gs, p.tertiary, gtf, Paint.Align.CENTER)
 
-        val tc = Canvas(textLayer)
+        val tc = Look.canvas(textLayer)
         val notes = Regex("radical|\\bno\\.|stroke|counter for|kokuji|\\(", RegexOption.IGNORE_CASE)
         val meaning = (day.meanings.firstOrNull { !notes.containsMatchIn(it) } ?: day.meanings.firstOrNull() ?: "").uppercase()
         val cs = 3.4f * u

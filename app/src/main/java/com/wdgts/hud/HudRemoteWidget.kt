@@ -23,6 +23,7 @@ import com.wdgts.widgets.ImageWidget
  */
 class HudRemoteWidget : ImageWidget(defDp = 130) {
     override val layoutRes: Int = R.layout.widget_hud_remote
+    override val blackStyle: Boolean = false
 
     private class Tile(val tool: HudTools.Tool, val col: Int, val row: Int, val span: Int)
     private class Grid(val cols: Int, val rows: Int, val tiles: List<Tile>)

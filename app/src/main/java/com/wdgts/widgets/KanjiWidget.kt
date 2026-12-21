@@ -80,7 +80,7 @@ class KanjiWidget : AppWidgetProvider() {
         private fun render(c: Context, m: AppWidgetManager, id: Int) {
             val (w, h) = Render.sizePx(c, m, id, 170, 170)
             val day = KanjiRepo.cached(c)
-            val bmp = Render.bitmap(w, h) { drawKanji(c, w, h, day) }
+            val bmp = Look.scope(c) { Render.bitmap(w, h) { drawKanji(c, w, h, day) } }
 
             val rv = RemoteViews(c.packageName, R.layout.widget_kanji)
             rv.setImageViewBitmap(R.id.img, bmp)
@@ -131,7 +131,7 @@ class KanjiWidget : AppWidgetProvider() {
             val textLayer = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val gtf = Typeface.create(Typeface.SANS_SERIF, 700, false)
             val gs = s * 0.98f
-            Canvas(glyphLayer).label(day.kanji, cx, baselineFor(cy, gs, gtf), gs, p.tertiary, gtf, Paint.Align.CENTER)
+            Look.canvas(glyphLayer).label(day.kanji, cx, baselineFor(cy, gs, gtf), gs, p.tertiary, gtf, Paint.Align.CENTER)
 
             // Seven slots, zig-zagging down five rows: right-aligned ones hang off the right margin, left-aligned
             // ones off the left. Rows 1 and 5 are free on both sides, row 3 sits beside the glyph, and rows 2 and 4
@@ -162,7 +162,7 @@ class KanjiWidget : AppWidgetProvider() {
                 free.remove(j)
                 val t = meanings[i]; meanings[i] = meanings[j]; meanings[j] = t
             }
-            val tc = Canvas(textLayer)
+            val tc = Look.canvas(textLayer)
             meanings.forEachIndexed { i, t ->
                 val (size, fv) = fitByAxis(t, cap(i), ms, tf, wght = 400, wdthMax = 100)
                 if (slotRight[i]) tc.inkLabel(t, w - m, rowY[slotRow[i]] * h, size, p.accent, tf, Paint.Align.RIGHT, fvar = fv)

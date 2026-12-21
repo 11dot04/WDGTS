@@ -25,7 +25,13 @@ class Bold private constructor(
     val onBlock: Int,   // ink on the block
 ) {
     companion object {
+        /** The black style: white ink, the block an outline like any other fill. */
+        private val AOD = Bold(
+            paper = Color.WHITE, ink = Color.WHITE, soft = alpha(Color.WHITE, 170), block = Color.WHITE, onBlock = Color.WHITE,
+        )
+
         fun of(c: Context): Bold {
+            if (Look.on()) return AOD
             val night = (c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
                 Configuration.UI_MODE_NIGHT_YES
             if (!Prefs.sportsMaterialYou(c)) return if (night) Bold(

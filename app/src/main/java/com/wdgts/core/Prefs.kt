@@ -17,6 +17,9 @@ object Prefs {
     /** Streaks: the small tiles take Material shapes (cookie, clover, flower, cushion) instead of rounded squares. */
     fun streakShapes(c: Context) = sp(c).getBoolean("streak_shapes", false)
     fun setStreakShapes(c: Context, on: Boolean) = sp(c).edit().putBoolean("streak_shapes", on).apply()
+    /** The black style on the home screen (see [Look]): 0 off, 1 always, 2 while battery saver is on. */
+    fun aodLook(c: Context) = sp(c).getInt("aod_look", 0)
+    fun setAodLook(c: Context, mode: Int) = sp(c).edit().putInt("aod_look", mode).apply()
     /** Widgets use the system sans instead of Google Sans Flex. The HUD (Geist Mono) and the music widgets keep their own fonts. */
     fun systemFont(c: Context) = sp(c).getBoolean("system_font", false)
     fun setSystemFont(c: Context, on: Boolean) = sp(c).edit().putBoolean("system_font", on).apply()

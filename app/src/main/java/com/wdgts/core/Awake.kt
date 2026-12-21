@@ -15,9 +15,12 @@ object Awake {
 
     /** Redraw every widget once, if refreshes were skipped while the screen was off. */
     fun catchUp(c: Context) {
-        if (!stale) return
+        // battery saver came on or went off: the black style (when it follows it) changes every widget, not only the ImageWidgets
+        val lookChanged = Look.autoChanged(c)
+        if (!stale && !lookChanged) return
         stale = false
         val app = c.applicationContext
+        if (lookChanged) { com.wdgts.widgets.refreshEverything(app); return }
         val m = AppWidgetManager.getInstance(app)
         for (info in m.getInstalledProvidersForPackage(app.packageName, null)) {
             if (m.getAppWidgetIds(info.provider).isEmpty()) continue
