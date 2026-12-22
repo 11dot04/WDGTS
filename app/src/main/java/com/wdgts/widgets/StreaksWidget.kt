@@ -304,15 +304,19 @@ class StreaksWidget : AppWidgetProvider() {
             val u = minOf(w, h) / 100f
             val dot = 1.0f * u                            // every shield dot, in every tile, is this size
 
-            // the widget is transparent; only a faint scrim sits behind the tiles, in the theme's own tile tone
-            // (dark in dark mode, pale in light mode) rather than a fixed black
-            drawRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), 11f * u, 11f * u,
-                Paint(Paint.ANTI_ALIAS_FLAG).also { it.color = alpha(p.tile, 175) })
-
             val inset = 7.4f * u                          // KWGT: tiles start 42 px in on a 486 px card
             val gap = 2.8f * u
             val cw = (w - 2 * inset) / 4f
             val ch = (h - 2 * inset) / 4f
+
+            // one corner radius for every tile, whatever its size, and the card's corners concentric with the corner tiles'
+            val tileR = 0.22f * (minOf(cw, ch) - gap)
+            val cardR = tileR + inset + gap / 2f
+
+            // the widget is transparent; only a faint scrim sits behind the tiles, in the theme's own tile tone
+            // (dark in dark mode, pale in light mode) rather than a fixed black
+            drawRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), cardR, cardR,
+                Paint(Paint.ANTI_ALIAS_FLAG).also { it.color = alpha(p.tile, 175) })
             val shapes = Prefs.streakShapes(ctx)
             val countSize = (ch - gap) * 0.64f          // every count, in every tile, is this size
 
@@ -333,14 +337,13 @@ class StreaksWidget : AppWidgetProvider() {
                 val black = Look.on()
                 val fill = if (black) (if (st.doneToday) alpha(Color.WHITE, 110) else Color.WHITE) else if (st.doneToday) p.surface else p.tertiary
                 val ink = if (black) (if (st.doneToday) alpha(Color.WHITE, 170) else Color.WHITE) else if (st.doneToday) p.accent else p.surface
-                val rad = minOf(rect.width(), rect.height()) * 0.22f
                 val tilePaint = Paint(Paint.ANTI_ALIAS_FLAG).also { it.color = fill }
                 val shapeKind = if (shapes && pl.w == 1 && pl.h == 1) SHAPES[idx % SHAPES.size] else null
-                if (shapeKind != null) drawPath(tileShape(rect, shapeKind), tilePaint) else drawRoundRect(rect, rad, rad, tilePaint)
+                if (shapeKind != null) drawPath(tileShape(rect, shapeKind), tilePaint) else drawRoundRect(rect, tileR, tileR, tilePaint)
 
                 val cells = pl.w * pl.h
                 val num = st.count.toString()
-                val strip = minOf(pl.w, pl.h) == 1 && cells >= 2        // one cell thick: wide (icon left, count right) or tall
+                val strip = minOf(pl.w, pl.h) == 1 && cells >= 2        // one cell thick: the wide tiles (icon left, count right)
                 when {
                     cells >= 4 && !strip -> {      // big: icon top-left, light-weight count bottom-right
                         val sc = if (cells > 4) sqrt(cells / 4f) else 1f          // a 4x2 or 4x4 tile is bigger all through
@@ -348,13 +351,6 @@ class StreaksWidget : AppWidgetProvider() {
                         val (sz, fv) = fitByAxis(num, rect.width() - 10f * u, countSize * sc, tf, wght = 380, wdthMax = 100)
                         label(num, rect.right - 3.6f * u, rect.bottom - 3.4f * u, sz, ink, tf, Paint.Align.RIGHT, -0.02f, fv)
                         if (rule.cap > 0) shieldDots(rect.right - 4.2f * u, rect.top + 5.6f * u, dot, st.shields, rule.cap, ink)
-                    }
-                    strip && pl.h > pl.w -> {      // tall: icon on top, count under it
-                        val tw = rect.width()
-                        icon(ctx, def, rect.centerX(), rect.top + tw * 0.52f, tw * 0.62f, ink)
-                        val (sz, fv) = fitByAxis(num, rect.width() - 5f * u, countSize, tf, wght = 380, wdthMax = 100)
-                        label(num, rect.centerX(), rect.bottom - 3.4f * u, sz, ink, tf, Paint.Align.CENTER, -0.02f, fv)
-                        if (rule.cap > 0) shieldDots(rect.centerX(), rect.top + tw * 1.12f, dot, st.shields, rule.cap, ink, centred = true)
                     }
                     strip -> {      // wide: icon left, count right
                         // shields sit in the free strip under the icon, which moves up to make room for them

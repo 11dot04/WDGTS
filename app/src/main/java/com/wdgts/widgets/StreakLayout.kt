@@ -5,11 +5,12 @@ import java.util.Random
 /**
  * Where the tiles go on the widget's 4 x 4 grid, for any number of apps from 1 to 16.
  *
- * The grid is always filled exactly. What the tiles are depends only on how many there are: one hero tile (the biggest), then
- * some 2x2, some two-cell tiles (wide or tall), then single cells; the streaks with the highest counts get the biggest tiles.
- * Where they sit is not a regular grid: every way of tiling the 4 x 4 with those pieces is tried, and the least symmetric and
- * least ruled-off one is used. Which of the good ones is picked is stable for a given set of apps (it is seeded by their ids),
- * so the widget does not rearrange itself when a count changes.
+ * The grid is always filled exactly, with the same tile sizes for a given number of apps: 1: one 4x4; 2: two 4x2; 3: a 4x2 and two
+ * 2x2; from 4 on, as many 2x2 as leave room for the rest, then 2x1 (wide), then 1x1. The streaks with the highest counts get the
+ * biggest tiles. Where the tiles sit is not a regular grid: every way of laying those sizes out is tried, and the one with the
+ * least symmetry is used, with tiles of one size kept away from each other (the 2x2s apart, the 2x1s apart) where the number allows.
+ * Which of the good ones is used is stable for a given set of apps (it is seeded by their ids), so the widget does not rearrange
+ * itself when a count changes.
  */
 object StreakLayout {
     class Placed(val def: StreakDef, val col: Int, val row: Int, val w: Int, val h: Int)
@@ -24,17 +25,13 @@ object StreakLayout {
     /** The pieces for [n] tiles. They add up to 16 cells. */
     private fun pieces(n: Int): List<Piece> = when (n) {
         1 -> listOf(piece(4, 4))
-        2 -> listOf(piece(4, 3, 3, 4), piece(4, 1, 1, 4))
-        3 -> listOf(piece(3, 3), piece(1, 3, 3, 1), piece(4, 1, 1, 4))
+        2 -> listOf(piece(4, 2), piece(4, 2))
+        3 -> listOf(piece(4, 2), piece(2, 2), piece(2, 2))
         else -> {
-            val heroArea = when { n <= 11 -> 6; n <= 13 -> 4; n <= 15 -> 2; else -> 1 }
-            val hero = when (heroArea) { 6 -> piece(3, 2, 2, 3); 4 -> piece(2, 2); 2 -> piece(2, 1, 1, 2); else -> piece(1, 1) }
-            val rest = 16 - heroArea
-            val t = rest - (n - 1)                       // 3 * (2x2 pieces) + (two-cell pieces)
-            val big = if (heroArea == 6 || heroArea == 4 && n < 12) t / 3 else 0
-            val wide = t - 3 * big
-            val small = n - 1 - big - wide
-            listOf(hero) + List(big) { piece(2, 2) } + List(wide) { piece(2, 1, 1, 2) } + List(small) { piece(1, 1) }
+            val free = 16 - n                                // each 2x2 takes 3 cells more than the single cell it stands for, each 2x1 one more
+            val big = minOf(4, free / 3)
+            val wide = free - 3 * big
+            List(big) { piece(2, 2) } + List(wide) { piece(2, 1) } + List(n - big - wide) { piece(1, 1) }
         }
     }
 
